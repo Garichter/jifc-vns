@@ -81,3 +81,36 @@ Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap 
          0       0         0   0.00%   90262.518483    823                Large     2059    182    238      6018    15.0s
          0       0         0   0.00%   90033.092825    823                Large     3108    226    238      6919    20.2s
  L       0       0         0   0.00%   90033.092825    85435              5.38%     3265    204    238      6962    31.8s
+         0       0         0   0.00%   90033.092825    85435              5.38%     3265    107    238     22363    44.0s
+        36       0         1   0.00%   90033.092825    85435              5.38%     3267    107    442     54337    74.9s
+        91       0        28   0.00%   90033.092825    85435              5.38%     3298    107    948     59514    80.0s
+       122      32        35   0.00%   89914.200108    85435              5.24%     3868    139   1170     64308   100.4s
+       189      32        54   0.00%   89914.200108    85435              5.24%     3887    139   1482     69594   105.8s
+       201      79        61   0.00%   89914.200108    85435              5.24%     4282    159   1544     88896   120.1s
+       201      79        61   0.00%   89914.200108    85435              5.24%     4282    159   1544     88896   120.1s
+
+Solving report
+  Status            Time limit reached
+  Primal bound      85435
+  Dual bound        89914
+  Gap               5.24%
+  P-D integral      36.51
+  Solution status   feasible
+                    85435 (objective)
+  Timing            120.06
+                    9.59 (Presolve)
+                        MIP    time [calls] = 1.17 [1]
+                        subMIP time [calls] = 8.42 [82]
+                    110.42 (Solve)
+                        MIP    time [calls] = 72.50 [1]
+                        subMIP time [calls] = 37.92 [81]
+                    0.00 (Postsolve)
+                        MIP    time [calls] = 0.00 [1]
+                        subMIP time [calls] = 0.00 [82]
+  Max sub-MIP depth 14
+  Nodes             201
+  Repair LPs        0
+  LP iterations     88896
+                    28425 (strong br.)
+                    5203 (separation)
+                    33180 (heuristics)

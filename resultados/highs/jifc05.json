@@ -1,0 +1,10 @@
+{
+  "status": "Time limit reached",
+  "esplendor": 949,
+  "setores": [
+    1
+  ],
+  "melhor_limite": 66993.0,
+  "gap_relativo": 69.59325605900948,
+  "tempo_solver_s": 120.09762250000495
+}
