@@ -1,0 +1,56 @@
+Trabalhos
+Considerações gerais
+O trabalho é realizado em grupos de até 2 integrantes. Cada grupo escolhe um problema e uma meta-heurística.
+Tarefas:
+Formular o problema como programa linear inteiro.
+Resolver as instâncias definidas (ver abaixo) com um solver genérico (p.ex., Gurobi, CPLEX, SCIP, HiGHS ou GLPK).
+Definir e implementar a meta-heurística escolhida para o problema.
+Resolver as instâncias definidas com a meta-heurística.
+Documentar e analisar os experimentos em um relatório.
+Apresentar os resultados em aula.
+Passo a passo
+Ler a definição dos problemas e selecionar um problema.
+Selecionar uma heurística (lista abaixo, aulas 1–3).
+Informar a seleção por e-mail: integrantes, problema e heurística selecionada. Cada combinação problema + heurística está disponível somente uma vez.
+Submeter uma proposta de implementação da heurística até 2 de setembro de 2026.
+Conteúdo: definição dos principais elementos da abordagem (representação de uma solução, solução inicial, vizinhanças, critério de parada etc.).
+Apresentar uma formulação matemática até 4 de novembro de 2026.
+Entregar o trabalho completo até 6 de dezembro de 2026.
+Apresentar o trabalho em 9 ou 14 de dezembro de 2026 (a agenda será definida mais próximo das apresentações).
+Meta-heurísticas
+Simulated annealing (SimAnn)
+Busca local iterada (ILS)
+Algoritmo guloso iterado (IGA)
+Busca tabu (BT)
+Algoritmo genético/memético (AG)
+GRASP
+Variable neighborhood search (VNS)
+Documentação e critérios de avaliação
+O objetivo do trabalho é conhecer uma meta-heurística profundamente e ganhar experiência prática para aplicá-la a novos problemas. A avaliação reflete esse objetivo.
+
+Entendimento do método
+Definição e justificativa da abordagem ao problema. Todas as escolhas feitas para aplicar a meta-heurística ao problema em questão devem ser claramente relatadas. Isso inclui a representação da solução, a função objetivo, a geração da solução inicial, as vizinhanças e a estratégia de escolha em buscas locais, os operadores (crossover, mutação) em algoritmos genéticos, os demais parâmetros do método (temperatura, lista tabu e tenure etc.) e o critério de terminação. Essa lista não é exaustiva.
+
+Avaliação experimental
+Reprodutibilidade: documentação das instâncias, tempo de execução, parâmetros, número de experimentos, sementes do gerador aleatório, dados experimentais etc. Deve ser explicado como os parâmetros foram escolhidos, e os resultados devem ser discutidos. Para métodos estocásticos, os valores apresentados devem incluir estatísticas de pelo menos 5 replicações de cada experimento com sementes diferentes.
+
+Implementação
+Aplicam-se critérios básicos de engenharia de software, incluindo documentação, legibilidade e organização do código.
+
+Convenções da implementação
+Todas as implementações devem aceitar uma instância no formato do problema pela entrada padrão (stdin) e imprimir a melhor solução encontrada na saída padrão (stdout).
+Os principais parâmetros do método devem ser definíveis pela linha de comando.
+O primeiro parâmetro da linha de comando é o nome de um arquivo no qual será gravada a melhor solução encontrada.
+Entregáveis
+O trabalho consiste em:
+
+Um relatório com a documentação da solução, os resultados e sua discussão (veja um exemplo).
+Elementos obrigatórios: Introdução, Formulação, Descrição da solução, Resultados obtidos com análise, Conclusão e Bibliografia.
+O formato segue as normas da SOBRAPO.
+Em particular: não mais que 12 páginas, fonte de 11 pontos.
+Restrições adicionais: evitar o uso excessivo de listas numeradas ou com marcadores.
+Todo documento entregue deve conter uma declaração sobre o uso de IA, informando como ferramentas de IA foram usadas na sua preparação.
+Uma implementação do modelo matemático e da heurística. A linguagem é arbitrária, desde que seja padrão. A implementação da heurística não deve depender de bibliotecas proprietárias e deve poder ser compilada e executada usando software livre. A implementação do modelo pode usar a interface normal do solver genérico escolhido.
+Protocolos das execuções do solver e da meta-heurística, soluções produzidas e demais dados experimentais detalhados.
+Nos resultados computacionais, uma tabela informando, para cada instância: valor da solução inicial (SI), melhor valor da heurística (SF), melhor valor conhecido (BKV), melhoria percentual de SF em relação a SI, desvio percentual de SF em relação ao BKV, tempo da meta-heurística, melhor solução, melhor limite e gap informados pelo solver, além do tempo do solver. As fórmulas percentuais devem respeitar o sentido de minimização ou maximização do problema.
+Uma apresentação em aula.

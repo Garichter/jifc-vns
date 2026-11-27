@@ -1,19 +1,53 @@
 # Jardim Imperial das Flores Caprichosas
 
-Implementação em C++17 da busca em vizinhanças variáveis (VNS) proposta em `Otimização.pdf` para o problema do Jardim Imperial do enunciado `t20262.pdf`.
+Implementação em C++17 da busca em vizinhanças variáveis (VNS) descrita na [proposta](docs/proposta-vns.pdf) para o problema do Jardim Imperial da [definição dos problemas](especificacao/definicao-problemas.pdf).
+
+## Organização da pasta
+
+```text
+especificacao/
+    requisitos.txt           Regras, prazos e entregáveis do trabalho
+    definicao-problemas.pdf  Enunciado dos problemas e valores de referência
+docs/
+    proposta-vns.pdf         Proposta de implementação e formulação matemática
+src/
+    main.cpp                Entrada, parâmetros e saída CSV
+    jardim.hpp              Estruturas de dados e interfaces
+    gulosa.cpp              Construção da solução inicial
+    vns.cpp                 Busca local, perturbações e VNS
+dados/
+    jifc/
+        README.md           Formato das instâncias
+        jifc01.dat ... jifc12.dat
+build/                      Executáveis gerados (ignorado pelo Git)
+tmp/                        Arquivos temporários (ignorado pelo Git)
+```
+
+Os nomes de arquivos e pastas usam minúsculas, sem espaços ou acentos, com hífens para separar palavras. Os identificadores oficiais das instâncias são preservados. Novos documentos do projeto ficam em `docs/`; especificações fornecidas pela disciplina ficam em `especificacao/`. Os arquivos em `dados/` são entradas, e não resultados de execução.
 
 ## Compilação e execução
 
-No PowerShell, com GCC:
+Execute os comandos na raiz do projeto. No PowerShell, com GCC:
 
 ```powershell
-g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic main.cpp gulosa.cpp vns.cpp -o jardim.exe
-.\jardim.exe jifc01.dat
-.\jardim.exe --seed 42 --time 2 jifc01.dat
-.\jardim.exe jifc01.dat jifc02.dat > resultados.csv
+New-Item -ItemType Directory -Force build | Out-Null
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic src/main.cpp src/gulosa.cpp src/vns.cpp -o build/jardim.exe
+.\build\jardim.exe dados/jifc/jifc01.dat
+.\build\jardim.exe --seed 42 --time 2 dados/jifc/jifc01.dat
+New-Item -ItemType Directory -Force resultados | Out-Null
+.\build\jardim.exe dados/jifc/jifc01.dat dados/jifc/jifc02.dat > resultados/vns.csv
 ```
 
-No Linux ou macOS, compile com `-o jardim` e execute com `./jardim`. Use `-` como nome da instância para ler da entrada padrão. O programa usa apenas a biblioteca padrão de C++.
+No Linux ou macOS:
+
+```sh
+mkdir -p build resultados
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic src/main.cpp src/gulosa.cpp src/vns.cpp -o build/jardim
+./build/jardim --seed 42 --time 2 dados/jifc/jifc01.dat
+./build/jardim --seed 42 --time 2 - < dados/jifc/jifc01.dat > resultados/vns.csv
+```
+
+Use `-` como nome da instância para ler da entrada padrão. O programa usa apenas a biblioteca padrão de C++. Guarde os CSVs, logs e soluções dos experimentos em `resultados/`, criada pelos comandos acima. Essa pasta não é ignorada pelo Git, para permitir versionar os dados experimentais.
 
 ### Entrada
 
@@ -27,10 +61,10 @@ Por padrão, cada instância é executada com as sementes de 42 a 51. O limite d
 
 ## Projeto da solução
 
-- `main.cpp` lê as instâncias e opções, executa as sementes e escreve o CSV.
-- `gulosa.cpp` constrói a solução inicial e aplica os desempates entre candidatos.
-- `vns.cpp` implementa as vizinhanças do VND, as perturbações e o laço principal do VNS.
-- `jardim.hpp` reúne as estruturas de dados e as interfaces compartilhadas.
+- [src/main.cpp](src/main.cpp) lê as instâncias e opções, executa as sementes e escreve o CSV.
+- [src/gulosa.cpp](src/gulosa.cpp) constrói a solução inicial e aplica os desempates entre candidatos.
+- [src/vns.cpp](src/vns.cpp) implementa as vizinhanças do VND, as perturbações e o laço principal do VNS.
+- [src/jardim.hpp](src/jardim.hpp) reúne as estruturas de dados e as interfaces compartilhadas.
 
 1. **Representação e viabilidade.** A solução inclui o palácio e mantém os setores selecionados, a soma de esplendor, o consumo normal, os consumos adicionais ordenados e a fronteira. A água robusta é o consumo normal somado aos dois maiores adicionais, contando empates entre setores diferentes. Para uma inserção, o custo marginal é o consumo normal do setor mais o excesso de seu adicional sobre o segundo maior adicional atual.
 2. **Construção gulosa.** A partir do palácio, o algoritmo insere o setor viável da fronteira com maior razão entre esplendor e custo marginal. A comparação das razões é exata. Empates favorecem maior esplendor, menor custo marginal, menor adicional e menor identificador, nessa ordem. Setores de esplendor zero podem abrir acesso a outros setores.

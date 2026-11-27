@@ -1,0 +1,5 @@
+# Executaveis e outros produtos de compilacao.
+/build/
+
+# Arquivos temporarios de analise e verificacao.
+/tmp/
