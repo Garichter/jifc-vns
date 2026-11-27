@@ -6,21 +6,20 @@
 namespace jardim {
 namespace {
 
-// Compara frações não negativas sem multiplicar valores de 64 bits.
+// Compara as frações a/b e c/d sem overflow de 64 bits.
 int compararFracoes(Valor a, Valor b, Valor c, Valor d) {
     int sentido = 1;
-    for (;;) {
-        const Valor quocienteA = a / b;
-        const Valor quocienteB = c / d;
+    while (true) {
+        Valor quocienteA = a / b;
+        Valor quocienteB = c / d;
         if (quocienteA != quocienteB) {
             return quocienteA > quocienteB ? sentido : -sentido;
         }
-        const Valor r = a % b;
-        const Valor s = c % d;
+        Valor r = a % b;
+        Valor s = c % d;
         if (r == 0 || s == 0) {
             return r == s ? 0 : (r == 0 ? -sentido : sentido);
         }
-        // Com partes inteiras iguais, comparar os recíprocos dos restos inverte a ordem.
         a = b;
         b = r;
         c = d;
@@ -30,18 +29,18 @@ int compararFracoes(Valor a, Valor b, Valor c, Valor d) {
 }
 
 bool prefereGuloso(const Instancia& g, int v, Valor custo, int melhor, Valor outroCusto) {
-    const auto& s = g.setores[v];
-    const auto& outro = g.setores[melhor];
-    const bool infinito = custo == 0 && s.esplendor > 0;
-    const bool outroInfinito = outroCusto == 0 && outro.esplendor > 0;
+    const Setor& s = g.setores[v];
+    const Setor& outro = g.setores[melhor];
+    bool infinito = (custo == 0 && s.esplendor > 0);
+    bool outroInfinito = (outroCusto == 0 && outro.esplendor > 0);
     if (infinito != outroInfinito) {
         return infinito;
     }
     if (!infinito) {
-        const int comparacao = compararFracoes(s.esplendor, std::max(Valor{1}, custo),
-                                               outro.esplendor, std::max(Valor{1}, outroCusto));
-        if (comparacao != 0) {
-            return comparacao > 0;
+        int cmp = compararFracoes(s.esplendor, std::max(Valor{1}, custo),
+                                  outro.esplendor, std::max(Valor{1}, outroCusto));
+        if (cmp != 0) {
+            return cmp > 0;
         }
     }
     return std::tuple{-s.esplendor, custo, s.adicional, v} <
@@ -56,16 +55,18 @@ std::optional<Solucao> construirGulosa(const Instancia& g, const Prazo& prazo) {
         return std::nullopt;
     }
     sol.adicionar(g.palacio);
+
     while (!prazo.acabou()) {
-        const Valor segundo = sol.maioresAdicionais().second;
-        const Valor folga = g.capacidade - sol.agua();
+        Valor segundo = sol.maioresAdicionais().second;
+        Valor folga = g.capacidade - sol.agua();
         int melhor = -1;
         Valor melhorCusto = 0;
+
         for (int v : sol.fronteira()) {
             if (prazo.acabou()) {
                 return sol;
             }
-            const auto custo = sol.custoViavel(v, segundo, folga);
+            auto custo = sol.custoViavel(v, segundo, folga);
             if (custo && (melhor < 0 || prefereGuloso(g, v, *custo, melhor, melhorCusto))) {
                 melhor = v;
                 melhorCusto = *custo;

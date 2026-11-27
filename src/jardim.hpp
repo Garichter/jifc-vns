@@ -52,29 +52,29 @@ public:
             return {0, 0};
         }
         auto it = adicionais_.rbegin();
-        const Valor primeiro = it->first;
+        Valor primeiro = it->first;
         ++it;
-        const Valor segundo = it == adicionais_.rend() ? 0 : it->first;
+        Valor segundo = (it == adicionais_.rend()) ? 0 : it->first;
         return {primeiro, segundo};
     }
 
     Valor agua() const {
-        const auto [primeiro, segundo] = maioresAdicionais();
+        auto [primeiro, segundo] = maioresAdicionais();
         return aguaNormal_ + primeiro + segundo;
     }
 
-    // Recebe o segundo maior adicional e a folga do conjunto de partida.
+    // Custo marginal de adicionar v, ou nullopt se exceder a folga hídrica.
     std::optional<Valor> custoViavel(int v, Valor segundo, Valor folga) const {
-        const auto& s = g_->setores[v];
-        const Valor extra = std::max(Valor{0}, s.adicional - segundo);
-        if (extra > folga || s.normal > folga - extra) {
+        const Setor& s = g_->setores[v];
+        Valor custo = s.normal + std::max(Valor{0}, s.adicional - segundo);
+        if (custo > folga) {
             return std::nullopt;
         }
-        return s.normal + extra;
+        return custo;
     }
 
     void adicionar(int v) {
-        const auto& s = g_->setores[v];
+        const Setor& s = g_->setores[v];
         dentro_[v] = true;
         selecionados_.insert(v);
         fronteira_.erase(v);
@@ -89,7 +89,7 @@ public:
     }
 
     void remover(int v) {
-        const auto& s = g_->setores[v];
+        const Setor& s = g_->setores[v];
         dentro_[v] = false;
         selecionados_.erase(v);
         aguaNormal_ -= s.normal;
@@ -111,7 +111,6 @@ private:
     std::vector<int> vizinhosSelecionados_;
     std::set<int> selecionados_;
     std::set<int> fronteira_;
-    // O ID distingue setores com o mesmo consumo adicional.
     std::set<std::pair<Valor, int>> adicionais_;
     Valor aguaNormal_ = 0;
     Valor esplendor_ = 0;
@@ -119,6 +118,7 @@ private:
 
 struct Resultado {
     std::optional<Solucao> melhor;
+    Valor esplendorInicial = 0;
     double segundos = 0;
     int ciclosSemMelhora = 0;
     std::uint64_t melhorias = 0;

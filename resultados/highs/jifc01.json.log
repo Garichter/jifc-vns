@@ -1,0 +1,83 @@
+MIP has 6616 rows; 6605 cols; 31008 nonzeros; 500 integer variables (499 binary)
+Coefficient ranges:
+  Matrix  [1e+00, 2e+03]
+  Cost    [1e+02, 1e+03]
+  Bound   [2e+02, 2e+02] (continuous)
+  Bound   [1e+00, 1e+00] (non-continuous)
+  RHS     [4e+04, 4e+04]
+Presolving model
+6616 rows, 6605 cols, 31008 nonzeros 0s
+6592 rows, 6592 cols, 30934 nonzeros 0s
+Presolve reductions: rows 6592(-24); columns 6592(-13); nonzeros 30934(-74) 
+Objective function is integral with scale 1
+
+Solving MIP model with:
+   6592 rows
+   6592 cols (499 binary, 0 integer, 0 implied int., 6093 continuous, 0 domain fixed)
+   30934 nonzeros
+   Thread count: 4 available cores, 8 logical processors, using up to 1 workers across 1 threads.
+
+Src: B => Branching; C => Central rounding; F => Feasibility pump; H => Heuristic;
+     I => Shifting; J => Feasibility jump; L => Sub-MIP; P => Empty MIP; R => Randomized rounding;
+     S => Solve LP; T => Evaluate node; U => Unbounded; X => User solution; Y => HiGHS solution;
+     Z => ZI Round; l => Trivial lower; p => Trivial point; u => Trivial upper; z => Trivial zero
+
+        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |       Work      
+Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | LpIters     Time
+
+ J       0       0         0   0.00%   inf             823                Large        0      0      0         0     2.5s
+         0       0         0   0.00%   92727.942448    823                Large        0      0      6      2827     4.5s
+         0       0         0   0.00%   92727.942448    823                Large      175     20      6      2898     5.0s
+
+Solving report
+  Status            Time limit reached
+  Primal bound      823
+  Dual bound        92727
+  Gap               11166.95%
+  P-D integral      5.01
+  Solution status   feasible
+                    823 (objective)
+  Timing            5.01
+                    1.65 (Presolve)
+                    3.36 (Solve)
+                    0.00 (Postsolve)
+  Max sub-MIP depth 0
+  Nodes             0
+  Repair LPs        0
+  LP iterations     2898
+                    0 (strong br.)
+                    71 (separation)
+                    0 (heuristics)
+MIP has 6616 rows; 6605 cols; 31008 nonzeros; 500 integer variables (499 binary)
+Coefficient ranges:
+  Matrix  [1e+00, 2e+03]
+  Cost    [1e+02, 1e+03]
+  Bound   [2e+02, 2e+02] (continuous)
+  Bound   [1e+00, 1e+00] (non-continuous)
+  RHS     [4e+04, 4e+04]
+Presolving model
+6616 rows, 6605 cols, 31008 nonzeros 0s
+6592 rows, 6592 cols, 30934 nonzeros 0s
+Presolve reductions: rows 6592(-24); columns 6592(-13); nonzeros 30934(-74) 
+Objective function is integral with scale 1
+
+Solving MIP model with:
+   6592 rows
+   6592 cols (499 binary, 0 integer, 0 implied int., 6093 continuous, 0 domain fixed)
+   30934 nonzeros
+   Thread count: 4 available cores, 8 logical processors, using up to 1 workers across 1 threads.
+
+Src: B => Branching; C => Central rounding; F => Feasibility pump; H => Heuristic;
+     I => Shifting; J => Feasibility jump; L => Sub-MIP; P => Empty MIP; R => Randomized rounding;
+     S => Solve LP; T => Evaluate node; U => Unbounded; X => User solution; Y => HiGHS solution;
+     Z => ZI Round; l => Trivial lower; p => Trivial point; u => Trivial upper; z => Trivial zero
+
+        Nodes      |    B&B Tree     |            Objective Bounds              |  Dynamic Constraints |       Work      
+Src  Proc. InQueue |  Leaves   Expl. | BestBound       BestSol              Gap |   Cuts   InLp Confl. | LpIters     Time
+
+ J       0       0         0   0.00%   inf             823                Large        0      0      0         0     1.9s
+         0       0         0   0.00%   92727.942448    823                Large        0      0      6      2827     3.4s
+         0       0         0   0.00%   90659.028738    823                Large      815     91    238      4493     9.5s
+         0       0         0   0.00%   90262.518483    823                Large     2059    182    238      6018    15.0s
+         0       0         0   0.00%   90033.092825    823                Large     3108    226    238      6919    20.2s
+ L       0       0         0   0.00%   90033.092825    85435              5.38%     3265    204    238      6962    31.8s

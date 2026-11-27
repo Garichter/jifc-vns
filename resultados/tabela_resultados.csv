@@ -1,0 +1,2 @@
+instancia,SI,SF_melhor,SF_media,SF_desvio,BKV,melhoria_SI_pct,desvio_BKV_pct,tempo_vns_medio_s,solver_status,solver_solucao,solver_limite,solver_gap_pct,tempo_solver_s
+jifc01,82135,83388,82997.60,224.77,88063,1.53,5.31,1.000,Time limit reached,823,92727.00,11166.95,5.114

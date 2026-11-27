@@ -3,3 +3,8 @@
 
 # Arquivos temporarios de analise e verificacao.
 /tmp/
+
+# Ambiente Python e caches.
+/.venv/
+__pycache__/
+*.pyc

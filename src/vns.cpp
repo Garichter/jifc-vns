@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <iterator>
 #include <random>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace jardim {
 namespace {
@@ -14,18 +14,24 @@ constexpr int maxSetoresCaminho = 3;
 constexpr std::size_t maxDestinos = 20;
 constexpr int maxCiclosSemMelhora = 100;
 
-// DFS iterativa de Tarjan no subgrafo induzido. O palácio nunca é removido.
+struct Troca {
+    int sai;
+    int entra;
+};
+
+// DFS iterativa de Tarjan no subgrafo induzido para achar setores que não são articulação.
 std::vector<int> removiveis(const Solucao& sol, const Prazo& prazo) {
-    const auto& g = sol.grafo();
-    const auto n = g.setores.size();
+    const Instancia& g = sol.grafo();
+    std::size_t n = g.setores.size();
     struct Quadro {
         int v;
         int pai;
         std::size_t proximo = 0;
     };
+
     std::vector<int> descoberta(n, -1), baixo(n);
-    std::vector<bool> articulacao(n);
-    std::vector<Quadro> pilha{{g.palacio, -1}};
+    std::vector<bool> articulacao(n, false);
+    std::vector<Quadro> pilha{{g.palacio, -1, 0}};
     descoberta[g.palacio] = baixo[g.palacio] = 0;
     int ordem = 1;
 
@@ -33,9 +39,10 @@ std::vector<int> removiveis(const Solucao& sol, const Prazo& prazo) {
         if (prazo.acabou()) {
             return {};
         }
-        auto& quadro = pilha.back();
-        const auto [v, pai, proximo] = quadro;
-        if (proximo == g.adj[v].size()) {
+        Quadro& q = pilha.back();
+        int v = q.v;
+        if (q.proximo == g.adj[v].size()) {
+            int pai = q.pai;
             pilha.pop_back();
             if (pai >= 0) {
                 baixo[pai] = std::min(baixo[pai], baixo[v]);
@@ -45,13 +52,13 @@ std::vector<int> removiveis(const Solucao& sol, const Prazo& prazo) {
             }
             continue;
         }
-        const int u = g.adj[v][quadro.proximo++];
-        if (!sol.contem(u) || u == pai) {
+        int u = g.adj[v][q.proximo++];
+        if (!sol.contem(u) || u == q.pai) {
             continue;
         }
         if (descoberta[u] < 0) {
             descoberta[u] = baixo[u] = ordem++;
-            pilha.push_back({u, v});
+            pilha.push_back({u, v, 0});
         } else {
             baixo[v] = std::min(baixo[v], descoberta[u]);
         }
@@ -69,11 +76,11 @@ std::vector<int> removiveis(const Solucao& sol, const Prazo& prazo) {
     return setores;
 }
 
-// Movimentos de melhoria do VND.
 bool melhorarAdicao(Solucao& sol, const Prazo& prazo) {
-    const auto& g = sol.grafo();
-    const Valor segundo = sol.maioresAdicionais().second;
-    const Valor folga = g.capacidade - sol.agua();
+    const Instancia& g = sol.grafo();
+    Valor segundo = sol.maioresAdicionais().second;
+    Valor folga = g.capacidade - sol.agua();
+
     for (int v : sol.fronteira()) {
         if (prazo.acabou()) {
             break;
@@ -86,30 +93,26 @@ bool melhorarAdicao(Solucao& sol, const Prazo& prazo) {
     return false;
 }
 
-struct Troca {
-    int sai;
-    int entra;
-};
-
-// O visitante retorna true para encerrar a enumeração após encontrar uma troca.
+// Percorre trocas viáveis (u sai, v entra). Se visitar(Troca) retornar true, encerra a busca.
 template <typename Visitante>
 void enumerarTrocas(Solucao& sol, const Prazo& prazo, bool exigirMelhora, Visitante visitar) {
-    const auto& g = sol.grafo();
+    const Instancia& g = sol.grafo();
     for (int u : removiveis(sol, prazo)) {
         if (prazo.acabou()) {
             return;
         }
         sol.remover(u);
-        const Valor segundo = sol.maioresAdicionais().second;
-        const Valor folga = g.capacidade - sol.agua();
+        Valor segundo = sol.maioresAdicionais().second;
+        Valor folga = g.capacidade - sol.agua();
         bool parar = false;
+
         for (int v : sol.fronteira()) {
             if (prazo.acabou()) {
                 parar = true;
                 break;
             }
-            if (v != u && (!exigirMelhora || g.setores[v].esplendor > g.setores[u].esplendor) &&
-                sol.custoViavel(v, segundo, folga) && visitar(Troca{u, v})) {
+            bool melhora = !exigirMelhora || g.setores[v].esplendor > g.setores[u].esplendor;
+            if (v != u && melhora && sol.custoViavel(v, segundo, folga) && visitar(Troca{u, v})) {
                 parar = true;
                 break;
             }
@@ -121,29 +124,26 @@ void enumerarTrocas(Solucao& sol, const Prazo& prazo, bool exigirMelhora, Visita
     }
 }
 
-void aplicarTroca(Solucao& sol, Troca troca) {
-    sol.remover(troca.sai);
-    sol.adicionar(troca.entra);
-}
-
 bool melhorarTroca(Solucao& sol, const Prazo& prazo) {
     std::optional<Troca> escolha;
-    enumerarTrocas(sol, prazo, true, [&](Troca troca) {
-        escolha = troca;
+    enumerarTrocas(sol, prazo, true, [&](Troca t) {
+        escolha = t;
         return true;
     });
     if (!escolha) {
         return false;
     }
-    aplicarTroca(sol, *escolha);
+    sol.remover(escolha->sai);
+    sol.adicionar(escolha->entra);
     return true;
 }
 
 bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
-    const auto& g = sol.grafo();
-    const auto n = g.setores.size();
+    const Instancia& g = sol.grafo();
+    std::size_t n = g.setores.size();
     std::vector<int> distancia(n, -1), predecessor(n, -1);
     std::vector<int> fila, destinos;
+
     for (int v : sol.selecionados()) {
         if (prazo.acabou()) {
             return false;
@@ -152,7 +152,7 @@ bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
         distancia[v] = 0;
     }
     for (std::size_t i = 0; i < fila.size(); ++i) {
-        const int u = fila[i];
+        int u = fila[i];
         if (distancia[u] == maxSetoresCaminho) {
             break;
         }
@@ -172,11 +172,10 @@ bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
         }
     }
 
-    const auto quantidade = std::min(maxDestinos, destinos.size());
-    const auto fim = destinos.begin() + quantidade;
+    auto fim = destinos.begin() + std::min(maxDestinos, destinos.size());
     std::partial_sort(destinos.begin(), fim, destinos.end(), [&](int u, int v) {
-        const auto& a = g.setores[u];
-        const auto& b = g.setores[v];
+        const Setor& a = g.setores[u];
+        const Setor& b = g.setores[v];
         return std::tuple{-a.esplendor, a.adicional, a.normal, u} <
                std::tuple{-b.esplendor, b.adicional, b.normal, v};
     });
@@ -186,30 +185,30 @@ bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
             return false;
         }
         int caminho[maxSetoresCaminho];
-        const int tamanho = distancia[*it];
-        int v = *it;
-        for (int i = tamanho - 1; i >= 0; --i) {
+        int tamanho = distancia[*it];
+        for (int v = *it, i = tamanho - 1; i >= 0; --i) {
             caminho[i] = v;
             v = predecessor[v];
         }
 
         auto [primeiro, segundo] = sol.maioresAdicionais();
         Valor folga = g.capacidade - sol.agua();
-        int i = 0;
-        for (; i < tamanho; ++i) {
-            v = caminho[i];
-            const auto custo = sol.custoViavel(v, segundo, folga);
+        bool viavel = true;
+        for (int i = 0; i < tamanho; ++i) {
+            int v = caminho[i];
+            auto custo = sol.custoViavel(v, segundo, folga);
             if (!custo) {
+                viavel = false;
                 break;
             }
             folga -= *custo;
-            const Valor adicional = g.setores[v].adicional;
+            Valor adicional = g.setores[v].adicional;
             segundo = std::max(segundo, std::min(primeiro, adicional));
             primeiro = std::max(primeiro, adicional);
         }
-        if (i == tamanho) {
-            for (int j = 0; j < tamanho; ++j) {
-                sol.adicionar(caminho[j]);
+        if (viavel) {
+            for (int i = 0; i < tamanho; ++i) {
+                sol.adicionar(caminho[i]);
             }
             return true;
         }
@@ -218,17 +217,24 @@ bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
 }
 
 void vnd(Solucao& sol, const Prazo& prazo) {
-    using Vizinhanca = bool (*)(Solucao&, const Prazo&);
-    constexpr Vizinhanca vizinhancas[]{melhorarAdicao, melhorarTroca, melhorarCaminho};
-    for (std::size_t j = 0; j < std::size(vizinhancas) && !prazo.acabou();) {
-        j = vizinhancas[j](sol, prazo) ? 0 : j + 1;
+    int j = 1;
+    while (j <= 3 && !prazo.acabou()) {
+        bool melhorou = false;
+        if (j == 1) {
+            melhorou = melhorarAdicao(sol, prazo);
+        } else if (j == 2) {
+            melhorou = melhorarTroca(sol, prazo);
+        } else {
+            melhorou = melhorarCaminho(sol, prazo);
+        }
+        j = melhorou ? 1 : j + 1;
     }
 }
 
-// k = 1 sorteia uma remoção segura. k = 2 sorteia entre todas as trocas viáveis.
+// k = 1: remoção segura uniforme; k = 2: troca viável uniforme (amostragem por reservatório).
 bool perturbar(Solucao& sol, int k, const Prazo& prazo, std::mt19937& rng) {
     if (k == 1) {
-        const auto candidatos = removiveis(sol, prazo);
+        auto candidatos = removiveis(sol, prazo);
         if (candidatos.empty() || prazo.acabou()) {
             return false;
         }
@@ -239,58 +245,62 @@ bool perturbar(Solucao& sol, int k, const Prazo& prazo, std::mt19937& rng) {
 
     std::optional<Troca> escolha;
     std::uint64_t total = 0;
-    enumerarTrocas(sol, prazo, false, [&](Troca troca) {
-        // A q-ésima troca substitui a amostra com probabilidade 1/q.
+    enumerarTrocas(sol, prazo, false, [&](Troca t) {
         std::uniform_int_distribution<std::uint64_t> sortear(1, ++total);
         if (sortear(rng) == 1) {
-            escolha = troca;
+            escolha = t;
         }
         return false;
     });
     if (!escolha || prazo.acabou()) {
         return false;
     }
-    aplicarTroca(sol, *escolha);
+    sol.remover(escolha->sai);
+    sol.adicionar(escolha->entra);
     return true;
 }
 
 } // namespace
 
 Resultado resolverVns(const Instancia& g, std::uint32_t semente, double limite) {
-    const Prazo prazo{Relogio::now(), limite};
+    Prazo prazo{Relogio::now(), limite};
     std::mt19937 rng(semente);
-    Resultado resultado;
-    resultado.melhor = construirGulosa(g, prazo);
-    if (resultado.melhor) {
-        auto& melhor = *resultado.melhor;
-        vnd(melhor, prazo);
-        int k = 1;
-        while (!prazo.acabou() && resultado.ciclosSemMelhora < maxCiclosSemMelhora) {
-            Solucao tentativa = melhor;
-            if (perturbar(tentativa, k, prazo, rng)) {
-                vnd(tentativa, prazo);
-                if (tentativa.esplendor() > melhor.esplendor()) {
-                    melhor = std::move(tentativa);
-                    ++resultado.melhorias;
-                    resultado.ciclosSemMelhora = 0;
-                    k = 1;
-                    continue;
-                }
-            }
-            if (prazo.acabou()) {
-                break;
-            }
-            if (++k > 2) {
+    Resultado res;
+    res.melhor = construirGulosa(g, prazo);
+    if (!res.melhor) {
+        res.segundos = prazo.segundos();
+        return res;
+    }
+
+    Solucao& melhor = *res.melhor;
+    res.esplendorInicial = melhor.esplendor();
+    vnd(melhor, prazo);
+
+    int k = 1;
+    while (!prazo.acabou() && res.ciclosSemMelhora < maxCiclosSemMelhora) {
+        Solucao tentativa = melhor;
+        if (perturbar(tentativa, k, prazo, rng)) {
+            vnd(tentativa, prazo);
+            if (tentativa.esplendor() > melhor.esplendor()) {
+                melhor = std::move(tentativa);
+                ++res.melhorias;
+                res.ciclosSemMelhora = 0;
                 k = 1;
-                ++resultado.ciclosSemMelhora;
+                continue;
             }
         }
-        resultado.parada = resultado.ciclosSemMelhora == maxCiclosSemMelhora
-                               ? "estagnacao"
-                               : "tempo";
+        if (prazo.acabou()) {
+            break;
+        }
+        if (++k > 2) {
+            k = 1;
+            ++res.ciclosSemMelhora;
+        }
     }
-    resultado.segundos = prazo.segundos();
-    return resultado;
+
+    res.parada = (res.ciclosSemMelhora == maxCiclosSemMelhora) ? "estagnacao" : "tempo";
+    res.segundos = prazo.segundos();
+    return res;
 }
 
 } // namespace jardim

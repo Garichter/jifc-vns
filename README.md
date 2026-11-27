@@ -1,16 +1,18 @@
 # Jardim Imperial das Flores Caprichosas
 
-Implementação em C++17 da busca em vizinhanças variáveis (VNS) descrita na [proposta](docs/proposta-vns.pdf) para o problema do Jardim Imperial da [definição dos problemas](especificacao/definicao-problemas.pdf).
+Implementação em C++17 da busca em vizinhanças variáveis (VNS) e implementação em Python do modelo inteiro com HiGHS, para o problema do Jardim Imperial da [definição dos problemas](definicao-problemas.pdf). A abordagem e a formulação estão na [proposta](docs/proposta-vns.pdf).
 
 ## Organização da pasta
 
 ```text
-especificacao/
-    requisitos.txt           Regras, prazos e entregáveis do trabalho
-    definicao-problemas.pdf  Enunciado dos problemas e valores de referência
+requisitos.txt               Regras, prazos e entregáveis do trabalho
+definicao-problemas.pdf       Enunciado dos problemas e valores de referência
+requirements.txt             Dependências Python do modelo inteiro
 docs/
     proposta-vns.pdf         Proposta de implementação e formulação matemática
+    modelo-highs.md          Correspondência entre código e formulação
 src/
+    modelo_highs.py          Modelo inteiro com HiGHS
     main.cpp                Entrada, parâmetros e saída CSV
     jardim.hpp              Estruturas de dados e interfaces
     gulosa.cpp              Construção da solução inicial
@@ -19,23 +21,46 @@ dados/
     jifc/
         README.md           Formato das instâncias
         jifc01.dat ... jifc12.dat
+tests/
+    test_modelo_highs.py     Comparação do modelo com enumeração completa
 build/                      Executáveis gerados (ignorado pelo Git)
 tmp/                        Arquivos temporários (ignorado pelo Git)
 ```
 
-Os nomes de arquivos e pastas usam minúsculas, sem espaços ou acentos, com hífens para separar palavras. Os identificadores oficiais das instâncias são preservados. Novos documentos do projeto ficam em `docs/`; especificações fornecidas pela disciplina ficam em `especificacao/`. Os arquivos em `dados/` são entradas, e não resultados de execução.
+Os nomes de arquivos e pastas usam minúsculas, sem espaços ou acentos. Documentos usam hífens para separar palavras; módulos Python usam sublinhados. Os identificadores oficiais das instâncias são preservados. Novos documentos do projeto ficam em `docs/`; as especificações fornecidas pela disciplina estão na raiz. Os arquivos em `dados/` são entradas, e não resultados de execução.
+
+## Modelo inteiro com HiGHS
+
+No PowerShell, crie o ambiente e instale as dependências:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Get-Content -Raw dados/jifc/jifc01.dat | .\.venv\Scripts\python.exe src/modelo_highs.py resultados/highs/jifc01.json --time-limit 600 --threads 1
+```
+
+No Linux ou macOS:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python src/modelo_highs.py resultados/highs/jifc01.json --time-limit 600 --threads 1 < dados/jifc/jifc01.dat
+```
+
+O primeiro argumento é o arquivo da solução, e a instância vem de stdin. O programa escreve o mesmo JSON no arquivo e em stdout, com status, esplendor, setores, melhor limite, gap e tempo do solver. O log é salvo em `resultados/highs/jifc01.json.log`. As pastas de saída são criadas automaticamente.
+
+O programa monta as variáveis e restrições da proposta usando a reformulação linear compacta de Bertsimas e Sim para a capacidade robusta (equação 26) e o fortalecimento das restrições de fluxo. A [documentação do modelo](docs/modelo-highs.md) explica a correspondência exata com as equações. O limite de tempo do solver começa após a montagem do modelo.
+
+Use `--mip-rel-gap 0.01` para tolerância de 1%. A configuração padrão usa gap zero e uma thread. Execute os testes com `.venv/Scripts/python.exe -m unittest discover -s tests -v` no Windows, ou `.venv/bin/python -m unittest discover -s tests -v` no Linux/macOS.
 
 ## Compilação e execução
 
 Execute os comandos na raiz do projeto. No PowerShell, com GCC:
 
 ```powershell
-New-Item -ItemType Directory -Force build | Out-Null
+New-Item -ItemType Directory -Force build, resultados | Out-Null
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic src/main.cpp src/gulosa.cpp src/vns.cpp -o build/jardim.exe
-.\build\jardim.exe dados/jifc/jifc01.dat
-.\build\jardim.exe --seed 42 --time 2 dados/jifc/jifc01.dat
-New-Item -ItemType Directory -Force resultados | Out-Null
-.\build\jardim.exe dados/jifc/jifc01.dat dados/jifc/jifc02.dat > resultados/vns.csv
+Get-Content -Raw dados/jifc/jifc01.dat | .\build\jardim.exe resultados/jifc01.csv --seed 42 --time 2
 ```
 
 No Linux ou macOS:
@@ -43,19 +68,18 @@ No Linux ou macOS:
 ```sh
 mkdir -p build resultados
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic src/main.cpp src/gulosa.cpp src/vns.cpp -o build/jardim
-./build/jardim --seed 42 --time 2 dados/jifc/jifc01.dat
-./build/jardim --seed 42 --time 2 - < dados/jifc/jifc01.dat > resultados/vns.csv
+./build/jardim resultados/jifc01.csv --seed 42 --time 2 < dados/jifc/jifc01.dat
 ```
 
-Use `-` como nome da instância para ler da entrada padrão. O programa usa apenas a biblioteca padrão de C++. Guarde os CSVs, logs e soluções dos experimentos em `resultados/`, criada pelos comandos acima. Essa pasta não é ignorada pelo Git, para permitir versionar os dados experimentais.
+O primeiro parâmetro da linha de comando é o arquivo no qual a saída será gravada, e a instância é lida da entrada padrão (`stdin`), além de a saída ser impressa em `stdout`. O programa usa apenas a biblioteca padrão de C++. Guarde os CSVs, logs e soluções dos experimentos em `resultados/`, criada pelos comandos acima. Essa pasta não é ignorada pelo Git, para permitir versionar os dados experimentais.
 
 ### Entrada
 
-O programa lê diretamente o [formato das instâncias oficiais](https://github.com/mrpritt/co-datasets/tree/main/jifc). O cabeçalho contém `n m p H` (setores, portões, palácio e capacidade). Em seguida vêm as `n` linhas `e a f` (esplendor, água normal e água adicional) em ordem de setor, e as `m` linhas `i j` (portões bidirecionais). Os identificadores começam em 1. Os valores e a soma dos esplendores devem caber em inteiros de 64 bits com sinal.
+O programa lê diretamente de `stdin` o [formato das instâncias oficiais](https://github.com/mrpritt/co-datasets/tree/main/jifc). O cabeçalho contém `n m p H` (setores, portões, palácio e capacidade). Em seguida vêm as `n` linhas `e a f` (esplendor, água normal e água adicional) em ordem de setor, e as `m` linhas `i j` (portões bidirecionais). Os identificadores começam em 1. Os valores e a soma dos esplendores devem caber em inteiros de 64 bits com sinal.
 
 ### Saída
 
-A saída é um CSV com uma linha por instância e semente. Registra o limite e o tempo de busca em segundos, o motivo da parada, os ciclos consecutivos sem melhora, as melhorias aceitas no laço principal do VNS, o esplendor, a água robusta e a lista de setores selecionados. A lista usa espaços e está em ordem crescente. Se o palácio sozinho exceder a capacidade, a parada é `inviavel` e os campos referentes à solução ficam vazios.
+A saída (gravada no arquivo indicado pelo primeiro argumento e impressa em `stdout`) é um CSV com uma linha por semente. Registra o limite e o tempo de busca em segundos, o motivo da parada, os ciclos consecutivos sem melhora, as melhorias aceitas no laço principal do VNS, o esplendor, a água robusta e a lista de setores selecionados. A lista usa espaços e está em ordem crescente. Se o palácio sozinho exceder a capacidade, a parada é `inviavel` e os campos referentes à solução ficam vazios.
 
 Por padrão, cada instância é executada com as sementes de 42 a 51. O limite de tempo por execução é 60 s para até 100 setores, 180 s para 101 a 1.000 setores e 600 s acima disso. `--seed N` executa uma única semente e `--time SEGUNDOS` substitui o limite padrão.
 
