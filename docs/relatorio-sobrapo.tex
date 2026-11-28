@@ -1,0 +1,408 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{geometry}
+\geometry{a4paper, top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{indentfirst}
+\usepackage{setspace}
+\usepackage{caption}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+\floatname{algorithm}{Algoritmo}
+\algrenewcommand\algorithmicrequire{\textbf{Entrada:}}
+\algrenewcommand\algorithmicensure{\textbf{Saída:}}
+\algrenewcommand\algorithmicwhile{\textbf{enquanto}}
+\algrenewcommand\algorithmicdo{\textbf{faça}}
+\algrenewcommand\algorithmicend{\textbf{fim}}
+\algrenewcommand\algorithmicif{\textbf{se}}
+\algrenewcommand\algorithmicthen{\textbf{então}}
+\algrenewcommand\algorithmicelse{\textbf{senão}}
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicreturn{\textbf{retorne}}
+
+\title{\textbf{Variable Neighborhood Search para o Problema do Jardim Imperial das Flores Caprichosas}}
+\author{
+    Gabriel Alexandre Richter (587414) \quad João Kenji Suwa (587808)\\[4pt]
+    \small Instituto de Informática -- Universidade Federal do Rio Grande do Sul (UFRGS)\\
+    \small INF05010 -- Otimização Combinatória (2026/2) -- Prof. Marcus Ritt
+}
+\date{Novembro de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Este trabalho apresenta uma formulação de programação linear inteira compacta e uma meta-heurística baseada em \textit{Variable Neighborhood Search} (VNS) para o problema do Jardim Imperial das Flores Caprichosas (JIFC). O problema consiste em selecionar um subconjunto conectado de setores contendo o Palácio Imperial de modo a maximizar o esplendor total sob uma restrição robusta de capacidade hídrica para até dois setores em florescimento simultâneo. A formulação exata emprega fluxo artificial para garantir conectividade e dualização de Bertsimas e Sim para modelar a capacidade hídrica robusta com $O(n)$ restrições, sendo resolvida no solver HiGHS. A meta-heurística, implementada em C++17, combina construção gulosa exata por razão esplendor/custo marginal, busca local \textit{Variable Neighborhood Descent} (VND) sobre três vizinhanças complementares ($\mathcal{N}_A$, $\mathcal{N}_T$ e $\mathcal{N}_P$) e perturbações \textit{Drop-and-Add} parametrizadas por $k_{\max}$. Nos experimentos sobre as 12 instâncias oficiais ($n \in [500, 2000]$) com 5 replicações e limite de 60~s, a configuração $k_{\max} = 2$ obteve melhoria média de $8{,}45\%$ sobre a solução inicial e superou o melhor valor conhecido (BKV) em 9 das 12 instâncias (desvio médio de $-2{,}34\%$), enquanto $k_{\max} = 3$ atingiu desvio médio de $-2{,}56\%$ (chegando a $10{,}47\%$ acima do BKV em \texttt{jifc04}). O solver genérico HiGHS não atingiu a otimalidade em nenhuma instância no limite de 120~s.
+\end{abstract}
+
+\section{Introdução}
+
+O problema do Jardim Imperial das Flores Caprichosas (JIFC) modela o planejamento do cultivo de um jardim dividido em um conjunto $S = \{1, \dots, n\}$ de setores interligados por portões bidirecionais representados pelo grafo não direcionado $G = (S, E)$. Um setor específico $p \in S$ abriga o Palácio Imperial e deve obrigatoriamente ser cultivado. Cada setor $i \in S$ possui esplendor $e_i \ge 0$, consumo normal de água $a_i \ge 0$ e consumo adicional $f_i \ge 0$ caso suas flores entrem em uma fase inesperada de florescimento caprichoso. O aqueduto do jardim dispõe de capacidade hídrica total $H \ge 0$, e garante-se que no máximo dois setores cultivados florescem simultaneamente.
+
+Uma solução viável é um subconjunto $C \subseteq S$ que contém o palácio ($p \in C$), induz um subgrafo conectado $G[C]$ e respeita a capacidade hídrica em todos os cenários com zero, um ou dois setores em florescimento, ou seja, $\sum_{i \in C} a_i + \sum_{i \in F} f_i \le H$ para todo $F \subseteq C$ com $|F| \le 2$. O objetivo é maximizar o esplendor acumulado $\sum_{i \in C} e_i$. O problema combina aspectos do problema da mochila com incerteza orçamentária e do subgrafo conexo de peso máximo (\textit{rooted maximum-weight connected subgraph}), pertencendo à classe $\mathcal{NP}$-difícil.
+
+Como $f_i \ge 0$ para todo $i \in S$, o pior cenário hídrico para um conjunto fixo $C$ ocorre quando florescem os setores com os dois maiores valores de consumo adicional em $C$, denotados por $M_1(C)$ e $M_2(C)$ (contando multiplicidades entre setores distintos e completando com zero quando $|C| < 2$). Assim, a condição de viabilidade hídrica reduz-se de forma exata à expressão fechada
+\begin{equation}
+\operatorname{agua}(C) = \sum_{i \in C} a_i + M_1(C) + M_2(C) \le H.
+\label{eq:agua_robusta}
+\end{equation}
+
+Neste trabalho, formulamos o JIFC como um programa linear inteiro compacto para avaliação em um solver genérico livre (HiGHS) e desenvolvemos uma implementação em C++17 da meta-heurística \textit{General Variable Neighborhood Search} (GVNS / VNS com VND interno). O restante do documento apresenta a formulação matemática na Seção~\ref{sec:formulacao}, detalha a meta-heurística e o modelo formal de suas vizinhanças e perturbações na Seção~\ref{sec:solucao}, apresenta e discute os resultados computacionais e a análise de sensibilidade de $k_{\max}$ na Seção~\ref{sec:resultados} e sintetiza as conclusões na Seção~\ref{sec:conclusao}.
+
+\section{Formulação Matemática}
+\label{sec:formulacao}
+
+Para formular o JIFC como programa linear inteiro, cada aresta $\{u, v\} \in E$ origina dois arcos direcionados $(u, v)$ e $(v, u)$, formando o conjunto de arcos $\mathcal{A}$. Associamos a cada setor $i \in S$ uma variável binária $x_i \in \{0, 1\}$, igual a $1$ se e somente se o setor é cultivado, e a cada arco $(i, j) \in \mathcal{A}$ uma variável contínua não negativa $q_{ij} \ge 0$ representando o fluxo artificial enviado de $i$ para $j$ a partir do palácio para certificar conectividade.
+
+\subsection{Dualização da Capacidade Hídrica Robusta}
+
+Para qualquer vetor $x \in [0, 1]^n$, o maior acréscimo possível de água devido ao florescimento simultâneo de até dois setores corresponde ao programa linear
+\begin{equation}
+\Phi(x) = \max \left\{ \sum_{i \in S} f_i x_i u_i \;\middle|\; \sum_{i \in S} u_i \le 2, \; 0 \le u_i \le 1 \;\; \forall i \in S \right\}.
+\label{eq:primal_robusto}
+\end{equation}
+Aplicando a reformulação dual exata de Bertsimas e Sim~\cite{bertsimas2004}, associamos a variável dual $z \ge 0$ à restrição $\sum_{i \in S} u_i \le 2$ e variáveis $w_i \ge 0$ às cotas $u_i \le 1$. Pela dualidade forte de programação linear, obtém-se
+\begin{equation}
+\Phi(x) = \min \left\{ 2z + \sum_{i \in S} w_i \;\middle|\; z + w_i \ge f_i x_i \;\; \forall i \in S, \; z \ge 0, \; w_i \ge 0 \right\},
+\label{eq:dual_robusto}
+\end{equation}
+o que permite representar a restrição hídrica robusta exatamente com $O(n)$ restrições, preservando a mesma projeção no espaço de $x$ tanto para soluções inteiras quanto na relaxação linear.
+
+\subsection{Limite de Fluxo e Modelo Compacto}
+
+Para limitar o fluxo artificial que circula na rede, define-se a constante $M$ como o maior número de setores $i \neq p$ que cabem no orçamento hídrico considerando seus consumos normais mínimos. Ordenando os setores de $S \setminus \{p\}$ em ordem não decrescente de consumo normal ($a_{(1)} \le a_{(2)} \le \dots \le a_{(n-1)}$), tem-se
+\begin{equation}
+M = \max \left\{ r \in \{0, \dots, n - 1\} \;\middle|\; a_p + f_p + \sum_{t=1}^{r} a_{(t)} \le H \right\},
+\label{eq:limite_M}
+\end{equation}
+calculada em $O(n \log n)$. Caso $a_p + f_p > H$, o problema é inviável. Os arcos entrantes no palácio são fixados em zero ($q_{ip} = 0$), as restrições de capacidade de cada portão $\{u, v\} \in E$ são escritas na forma anti-simétrica ($q_{uv} + q_{vu} \le M x_u$ e $q_{uv} + q_{vu} \le M x_v$) e as variáveis de fluxo $q_{ij}$ são contínuas — preservando exatidão inteira pela unimodularidade total do subproblema de fluxo para $x \in \{0, 1\}^n$ fixo. O modelo linear inteiro completo é:
+\begin{align}
+\max \quad & \sum_{i \in S} e_i x_i \label{eq:obj} \\
+\text{sujeito a} \quad & x_p = 1, \label{eq:palacio} \\
+& \sum_{j:(j,i) \in \mathcal{A}} q_{ji} - \sum_{j:(i,j) \in \mathcal{A}} q_{ij} = x_i, && \forall i \in S \setminus \{p\}, \label{eq:balanco} \\
+& q_{ip} = 0, && \forall (i, p) \in \mathcal{A}, \label{eq:sem_retorno} \\
+& q_{uv} + q_{vu} \le M x_u, \quad q_{uv} + q_{vu} \le M x_v, && \forall \{u, v\} \in E, \label{eq:cap_arco} \\
+& \sum_{i \in S} a_i x_i + 2z + \sum_{i \in S} w_i \le H, \label{eq:dual_agua} \\
+& z + w_i \ge f_i x_i, && \forall i \in S : f_i > 0, \label{eq:dual_flor} \\
+& x_i \in \{0, 1\}, \; w_i \ge 0, && \forall i \in S, \label{eq:dom_xw} \\
+& 0 \le q_{ij} \le M, && \forall (i, j) \in \mathcal{A}, \label{eq:dom_q} \\
+& z \ge 0. \label{eq:dom_z}
+\end{align}
+
+A função objetivo~\eqref{eq:obj} maximiza o esplendor total;~\eqref{eq:palacio} impõe o cultivo do palácio;~\eqref{eq:balanco}--\eqref{eq:cap_arco} exigem que cada setor cultivado $i \neq p$ receba uma unidade líquida de fluxo originado em $p$ trafegando exclusivamente entre setores selecionados; e~\eqref{eq:dual_agua}--\eqref{eq:dual_flor} garantem exatamente a restrição robusta~\eqref{eq:agua_robusta} com $O(n + m)$ restrições e integralidade restrita às $n$ variáveis binárias $x_i$.
+
+\section{Descrição da Solução (VNS)}
+\label{sec:solucao}
+
+A meta-heurística adotada é o \textit{General Variable Neighborhood Search} (GVNS / VNS)~\cite{mladenovic1997, hansen2010}, combinando: (i) uma heurística construtiva gulosa determinística; (ii) uma busca local \textit{Variable Neighborhood Descent} (VND) sobre três vizinhanças de complexidade crescente para intensificação; e (iii) um operador de perturbação (\textit{shaking}) \textit{Drop-and-Add} parametrizado por $k_{\max}$ para diversificação. Todas as soluções manipuladas mantêm viabilidade estrita (conectividade ao palácio e respeito à capacidade hídrica) em todas as etapas.
+
+\subsection{Representação, Custo Marginal e Conectividade Segura}
+
+O grafo é armazenado em listas de adjacência ordenadas por identificador de setor para garantir determinismo nos desempates. A classe \texttt{Solution} mantém o estado da solução $C$ de forma incremental:
+\begin{itemize}
+    \item vetor booleano de pertencimento e conjunto ordenado de setores selecionados $C$;
+    \item acumuladores de esplendor $\operatorname{esp}(C) = \sum_{i \in C} e_i$ e consumo normal $A(C) = \sum_{i \in C} a_i$;
+    \item conjunto ordenado (\texttt{std::set}) de pares $(f_i, i)$ para $i \in C$, cujo tamanho é sempre igual a $|C| \le n$: inserções e remoções custam $O(\log |C|)$, o identificador $i$ preserva empates entre setores distintos com o mesmo $f_i$, e os dois maiores adicionais $M_1(C)$ e $M_2(C)$ são obtidos em $O(1)$ pelas duas últimas posições do conjunto;
+    \item fronteira externa $\delta(C) = \{v \in S \setminus C : \exists u \in C,\; \{u, v\} \in E\}$, mantida por contadores de vizinhos selecionados, garantindo que toda inserção $v \in \delta(C)$ preserve conectividade.
+\end{itemize}
+
+Ao avaliar a inserção de um setor $v \notin C$, o acréscimo exato no consumo robusto de água depende apenas de $a_v$, $f_v$ e do segundo maior adicional atual $M_2(C)$:
+\begin{equation}
+\Delta_{\text{agua}}(v \mid C) = a_v + \max\big\{0,\; f_v - M_2(C)\big\},
+\label{eq:custo_marginal}
+\end{equation}
+pois $v$ só eleva a parcela $M_1 + M_2$ quando $f_v > M_2(C)$, deslocando $M_2(C)$ do par máximo. Assim, a viabilidade de adicionar $v$ resume-se a verificar $\Delta_{\text{agua}}(v \mid C) \le H - \operatorname{agua}(C)$ em tempo $O(1)$.
+
+Enquanto $\delta(C)$ identifica os vértices elegíveis para \emph{adição}, a remoção de setores internos exige preservar a conectividade do subgrafo induzido $G[C]$. Define-se o conjunto de setores removíveis seguros como
+\begin{equation}
+\operatorname{seg}(C) = \{u \in C \setminus \{p\} : G[C \setminus \{u\}] \text{ é conectado}\}.
+\label{eq:seguros}
+\end{equation}
+Esses vértices correspondem exatamente aos setores distintos do palácio que não são pontos de articulação de $G[C]$. Para identificá-los — distinguindo vértices internos a ciclos que podem sair de vértices que servem de ponte para o palácio —, executa-se a busca em profundidade iterativa de Tarjan~\cite{tarjan1972} enraizada em $p$ em tempo $O(|C| + |E_C|)$: um vértice $u$ é marcado como articulação sempre que algum filho $v$ na árvore de busca satisfaz $\operatorname{low}(v) \ge \operatorname{disc}(u)$, indicando ausência de aresta de retorno contornando $u$.
+
+\subsection{Construção da Solução Inicial}
+
+A função \texttt{buildGreedy} parte de $C = \{p\}$ (encerrando como inviável se $a_p + f_p > H$) e, a cada iteração, avalia a fronteira viável $F(C) = \{v \in \delta(C) : \Delta_{\text{agua}}(v \mid C) \le H - \operatorname{agua}(C)\}$, inserindo o único candidato $v^\star \in F(C)$ que maximiza a razão custo-benefício
+\begin{equation}
+\rho(v \mid C) =
+\begin{cases}
++\infty, & \text{se } \Delta_{\text{agua}}(v \mid C) = 0 \text{ e } e_v > 0, \\
+0, & \text{se } \Delta_{\text{agua}}(v \mid C) = 0 \text{ e } e_v = 0, \\
+\dfrac{e_v}{\Delta_{\text{agua}}(v \mid C)}, & \text{se } \Delta_{\text{agua}}(v \mid C) > 0.
+\end{cases}
+\label{eq:razao_gulosa}
+\end{equation}
+A comparação entre frações é exata pelo algoritmo de frações contínuas (divisões sucessivas), evitando erros de ponto flutuante e risco de \textit{overflow} de inteiros de 64 bits. Empates favorecem maior esplendor $e_v$, menor custo marginal, menor consumo adicional $f_v$ e menor identificador. O laço encerra quando $F(C) = \emptyset$.
+
+\subsection{Busca Local (VND)}
+
+O procedimento \texttt{vnd} refina uma solução sob estratégia \textit{first improvement}, aceitando apenas aumentos estritos de esplendor ($\operatorname{esp}(C') > \operatorname{esp}(C)$) e retornando à primeira vizinhança após qualquer melhoria. As três vizinhanças são ordenadas por custo computacional crescente de modo que cada etapa supere as limitações da anterior:
+
+\begin{enumerate}
+    \item \textbf{Adição ($\mathcal{N}_A$, \texttt{improveAdd}):} aproveita folga hídrica imediata inserindo o primeiro setor viável da fronteira com esplendor positivo:
+    \begin{equation}
+    \mathcal{N}_A(C) = \big\{ C \cup \{v\} \;\big|\; v \in F(C),\; e_v > 0 \big\}.
+    \end{equation}
+    Possui custo $O(|\delta(C)|)$, mas estagna quando a capacidade de água se aproxima de $H$.
+
+    \item \textbf{Troca 1-por-1 ($\mathcal{N}_T$, \texttt{improveSwap}):} atua quando a capacidade está próxima do limite, removendo um setor seguro $u \in \operatorname{seg}(C)$ e inserindo um setor $v$ da fronteira resultante com maior esplendor:
+    \begin{equation}
+    \mathcal{N}_T(C) = \big\{ (C \setminus \{u\}) \cup \{v\} \;\big|\; u \in \operatorname{seg}(C),\; v \in F(C \setminus \{u\}) \setminus \{u\},\; e_v > e_u \big\}.
+    \end{equation}
+    Caso o setor inserido consuma menos água que $u$, a folga liberada permite que o retorno a $\mathcal{N}_A$ insira setores adicionais.
+
+    \item \textbf{Expansão por caminho ($\mathcal{N}_P$, \texttt{improvePath}):} resolve situações em que um setor valioso encontra-se a 2 ou 3 passos de distância, separado por setores de esplendor nulo (corredores) que nenhuma inserção unitária aceitaria isoladamente. Executa-se uma BFS com múltiplas origens a partir de $C$ até profundidade máxima $L = 3$, selecionam-se até $B = 20$ destinos $t \notin C$ com $2 \le d(t) \le L$ e $e_t > 0$ (ordenados por maior $e_t$, menor $f_t$, menor $a_t$ e menor índice) e avalia-se a inserção simultânea do caminho mínimo $P(t) = (v_1, \dots, v_\ell)$:
+    \begin{equation}
+    \mathcal{N}_P(C) = \big\{ C \cup P(t) \;\big|\; t \in T_B(C),\; \operatorname{agua}(C \cup P(t)) \le H \big\},
+    \end{equation}
+    verificando a viabilidade passo a passo ao longo do caminho com atualização incremental de $M_1$ e $M_2$.
+\end{enumerate}
+
+\subsection{Perturbação (\textit{Shaking}) \textit{Drop-and-Add} e Laço do VNS}
+
+Para escapar de ótimos locais do VND, o laço externo do VNS emprega uma família parametrizável de perturbações \textit{Drop-and-Add} (\textit{Expansion--Reduction}), controlada por $k \in \{1, \dots, k_{\max}\}$. Para um nível $k$, o procedimento \texttt{shake}$(C, k)$ gera uma solução viável $C' \in \mathcal{N}_k^{\text{DA}}(C)$ em duas fases sequenciais:
+\begin{enumerate}
+    \item \textbf{Fase \textit{Drop} (destruição controlada):} a partir de $C^{(0)} = C$, executam-se até $k$ remoções seguras sucessivas. No passo $r \in \{1, \dots, k\}$, calcula-se $\operatorname{seg}(C^{(r-1)})$ via Tarjan; se não vazio, sorteia-se uniformemente $u_r \in \operatorname{seg}(C^{(r-1)})$ e define-se $C^{(r)} = C^{(r-1)} \setminus \{u_r\}$, registrando o conjunto de removidos $R = \{u_1, \dots, u_{r'}\}$ ($r' \le k$).
+    \item \textbf{Fase \textit{Add} (expansão aleatória):} a partir de $\tilde{C}^{(0)} = C^{(r')}$, executam-se até $k$ inserções aleatórias viáveis na fronteira externa sem reinserir setores em $R$. No passo $r \in \{1, \dots, k\}$, forma-se o conjunto de candidatos $F_R(\tilde{C}^{(r-1)}) = F(\tilde{C}^{(r-1)}) \setminus R$; se não vazio, sorteia-se uniformemente $v_r \in F_R(\tilde{C}^{(r-1)})$ (independentemente de ganho ou perda imediata de esplendor) e define-se $\tilde{C}^{(r)} = \tilde{C}^{(r-1)} \cup \{v_r\}$.
+\end{enumerate}
+
+Dessa forma, todas as soluções geradas permanecem conectadas e respeitam~\eqref{eq:agua_robusta}, a intensidade da perturbação cresce de maneira uniforme com $k$ e a exclusão de $R$ na fase \textit{Add} evita desfazer imediatamente o próprio movimento.
+
+\begin{algorithm}[t]
+\caption{General Variable Neighborhood Search (VNS com \textit{Drop-and-Add}) para o JIFC}
+\label{alg:vns}
+\begin{algorithmic}[1]
+\Require Instância $G = (S, E)$, semente aleatória, limite $T_{\max}$, $k_{\max} \ge 1$ e $S_{\max} = 100$.
+\Ensure Melhor solução viável $C^\star$ e esplendor inicial $\operatorname{esp}(C_0)$.
+\State $C_0 \gets \textsc{BuildGreedy}(G)$ \Comment{se inviável, encerra}
+\State $\text{SI} \gets \operatorname{esp}(C_0)$ \Comment{registra esplendor puramente guloso}
+\State $C^\star \gets \textsc{VND}(C_0)$
+\State $k \gets 1$; \; $s \gets 0$
+\While{houver tempo restante \textbf{e} $s < S_{\max}$}
+    \State $C' \gets \textsc{ShakeDropAndAdd}(C^\star, k)$ \Comment{remove até $k$ seguros; adiciona até $k$ de $F \setminus R$}
+    \If{$C'$ foi obtida}
+        \State $D \gets \textsc{VND}(C')$
+        \If{$\operatorname{esp}(D) > \operatorname{esp}(C^\star)$}
+            \State $C^\star \gets D$; \; $k \gets 1$; \; $s \gets 0$
+            \State \textbf{continue}
+        \EndIf
+    \EndIf
+    \State $k \gets k + 1$
+    \If{$k > k_{\max}$}
+        \State $k \gets 1$; \; $s \gets s + 1$
+    \EndIf
+\EndWhile
+\State \Return $C^\star$
+\end{algorithmic}
+\end{algorithm}
+
+O laço principal do VNS está resumido no Algoritmo~\ref{alg:vns}. O critério de aceitação é estrito ($\operatorname{esp}(D) > \operatorname{esp}(C^\star)$), preservando sempre a solução incumbente separadamente das tentativas. A cada melhoria global aceita, o contador de melhorias é incrementado, $s$ é zerado e $k$ retorna a $1$. A execução termina ao atingir o limite de tempo $T_{\max}$ ou completar $S_{\max} = 100$ ciclos completos $1 \dots k_{\max}$ sem melhoria global.
+
+\subsection{Implementação e Convenções}
+
+A meta-heurística foi implementada em C++17 utilizando apenas a biblioteca padrão (\texttt{g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic}), nos arquivos \texttt{src/jardim.hpp}, \texttt{src/gulosa.cpp}, \texttt{src/vns.cpp} e \texttt{src/main.cpp}. O modelo inteiro foi implementado em Python~3.13 (\texttt{src/modelo\_highs.py}) com a interface \texttt{highspy} para o solver HiGHS~1.16.0. Ambos os programas leem a instância via \texttt{stdin}, gravam a saída no caminho informado no primeiro argumento e expõem seus parâmetros por linha de comando (\texttt{--seed}, \texttt{--time} e \texttt{--kmax} no VNS; \texttt{--time-limit}, \texttt{--mip-rel-gap} e \texttt{--threads} no HiGHS). A bateria experimental de avaliação e sensibilidade de $k_{\max}$ é automatizada por \texttt{scripts/testar\_kmax.py}.
+
+\section{Resultados Computacionais e Análise}
+\label{sec:resultados}
+
+Foram avaliadas todas as 12 instâncias oficiais do conjunto \texttt{jifc} (\texttt{jifc01} a \texttt{jifc12}), cujas dimensões variam de $n = 500$ a $n = 2000$ setores e de $m = 2802$ a $m = 15954$ portões. Para o VNS, executaram-se 5 replicações independentes por instância com sementes determinísticas $42, 43, 44, 45$ e $46$ (gerador \texttt{std::mt19937}) e limite de $60$~s por replicação, testando $k_{\max} \in \{1, 2, 3, 4\}$. Os demais parâmetros foram escolhidos por compromisso entre qualidade e custo computacional: $L = 3$ permite atravessar até dois setores de esplendor nulo em \texttt{improvePath} sem expandir excessivamente a BFS; $B = 20$ limita o número de reconstruções de caminhos aos destinos mais promissores; e $S_{\max} = 100$ encerra execuções já convergidas em instâncias menores sem desperdiçar tempo. O solver HiGHS foi executado em modo \textit{single-thread} com limite de $120$~s por instância e tolerância de \textit{gap} relativo nula.
+
+Os valores de referência (BKV) provêm da definição oficial da disciplina. Como o JIFC é um problema de maximização, a melhoria percentual da melhor solução final do VNS ($SF$) sobre a solução inicial gulosa ($SI$) e o desvio percentual de $SF$ em relação ao BKV são definidos como
+\begin{equation}
+\text{Melhoria (\%)} = \frac{SF - SI}{SI} \times 100, \qquad \text{Desvio BKV (\%)} = \frac{\text{BKV} - SF}{\text{BKV}} \times 100,
+\end{equation}
+de modo que valores negativos de desvio indicam superação do BKV publicado. Todas as 240 soluções geradas na bateria de $k_{\max} \in \{1, 2, 3, 4\}$ foram verificadas independentemente contra os arquivos \texttt{.dat} originais, comprovando $100\%$ de viabilidade (presença do palácio, conectividade e restrição~\eqref{eq:agua_robusta}).
+
+\subsection{Análise de Sensibilidade de $k_{\max}$}
+
+A Tabela~\ref{tab:kmax} apresenta o desempenho do VNS para $k_{\max} \in \{1, 2, 3, 4\}$ nas 12 instâncias oficiais (melhor valor $SF$ e desvio frente ao BKV, com o melhor $SF$ de cada instância destacado em negrito), e a Figura~\ref{fig:kmax_evolucao} ilustra a evolução do esplendor percentual relativo ao BKV ($SF / \text{BKV} \times 100\%$) para cada uma das 12 instâncias.
+
+\begin{table}[t]
+\centering
+\caption{Análise de sensibilidade de $k_{\max} \in \{1, 2, 3, 4\}$ para o VNS com \textit{shaking Drop-and-Add} (5 sementes, limite de 60~s).}
+\label{tab:kmax}
+\setlength{\tabcolsep}{3.5pt}
+\scriptsize
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+\textbf{Inst.} & \textbf{BKV} & \textbf{SF ($k=1$)} & \textbf{Desv. (\%)} & \textbf{SF ($k=2$)} & \textbf{Desv. (\%)} & \textbf{SF ($k=3$)} & \textbf{Desv. (\%)} & \textbf{SF ($k=4$)} & \textbf{Desv. (\%)} \\
+\midrule
+jifc01 & 88063  & 86538  &  1,73 & 87106  &  1,09 & 87068  &  1,13 & \textbf{87145}  &  1,04 \\
+jifc02 & 136257 & 136412 & -0,11 & 141538 & -3,88 & \textbf{141759} & -4,04 & 141648 & -3,96 \\
+jifc03 & 186418 & 188554 & -1,15 & 191308 & -2,62 & \textbf{193943} & -4,04 & 193538 & -3,82 \\
+jifc04 & 209722 & 218233 & -4,06 & 222136 & -5,92 & \textbf{231671} & -10,47 & 230705 & -10,01 \\
+jifc05 & 62273  & 61446  &  1,33 & \textbf{63240}  & -1,55 & 62060  &  0,34 & 62271  &  0,00 \\
+jifc06 & 103748 & 103009 &  0,71 & 103501 &  0,24 & 103519 &  0,22 & \textbf{104151} & -0,39 \\
+jifc07 & 118878 & 122514 & -3,06 & \textbf{123554} & -3,93 & 123388 & -3,79 & 122937 & -3,41 \\
+jifc08 & 141621 & 150148 & -6,02 & \textbf{150392} & -6,19 & 149636 & -5,66 & 148956 & -5,18 \\
+jifc09 & 45345  & 45221  &  0,27 & \textbf{45364}  & -0,04 & 45179  &  0,37 & 45325  &  0,04 \\
+jifc10 & 59368  & 59271  &  0,16 & 59351  &  0,03 & 59353  &  0,03 & \textbf{59360}  &  0,01 \\
+jifc11 & 76498  & 77608  & -1,45 & \textbf{78400}  & -2,49 & 78390  & -2,47 & 78165  & -2,18 \\
+jifc12 & 88180  & 90176  & -2,26 & \textbf{90650}  & -2,80 & 90199  & -2,29 & 90548  & -2,69 \\
+\midrule
+\textbf{Média} & -- & -- & \textbf{-1,16} & -- & \textbf{-2,34} & -- & \textbf{-2,56} & -- & \textbf{-2,55} \\
+\textbf{T médio (s)} & -- & \multicolumn{2}{c}{15,51} & \multicolumn{2}{c}{34,40} & \multicolumn{2}{c}{39,45} & \multicolumn{2}{c}{45,25} \\
+\textbf{BKVs superados} & -- & \multicolumn{2}{c}{7 / 12} & \multicolumn{2}{c}{\textbf{9 / 12}} & \multicolumn{2}{c}{7 / 12} & \multicolumn{2}{c}{8 / 12} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\textwidth,
+    height=6.5cm,
+    ylabel={Esplendor relativo ao BKV (\%)},
+    symbolic x coords={jifc01,jifc02,jifc03,jifc04,jifc05,jifc06,jifc07,jifc08,jifc09,jifc10,jifc11,jifc12},
+    xtick=data,
+    x tick label style={rotate=35, anchor=east, font=\scriptsize},
+    ymin=97.5, ymax=111.5,
+    ymajorgrids=true,
+    grid style=dashed,
+    extra y ticks={100},
+    extra y tick style={grid=major, grid style={solid, red!75!black, line width=0.8pt}},
+    legend style={at={(0.5,1.03)}, anchor=south, legend columns=4, font=\footnotesize},
+    tick label style={font=\scriptsize},
+]
+\addplot[color=gray!70!black, mark=*, thick, dashed] coordinates {
+    (jifc01,98.27) (jifc02,100.11) (jifc03,101.15) (jifc04,104.06)
+    (jifc05,98.67) (jifc06,99.29)  (jifc07,103.06) (jifc08,106.02)
+    (jifc09,99.73) (jifc10,99.84)  (jifc11,101.45) (jifc12,102.26)
+};
+\addlegendentry{$k_{\max} = 1$}
+
+\addplot[color=blue!75!black, mark=square*, thick] coordinates {
+    (jifc01,98.91) (jifc02,103.88) (jifc03,102.62) (jifc04,105.92)
+    (jifc05,101.55) (jifc06,99.76) (jifc07,103.93) (jifc08,106.19)
+    (jifc09,100.04) (jifc10,99.97) (jifc11,102.49) (jifc12,102.80)
+};
+\addlegendentry{$k_{\max} = 2$}
+
+\addplot[color=teal!80!black, mark=triangle*, thick] coordinates {
+    (jifc01,98.87) (jifc02,104.04) (jifc03,104.04) (jifc04,110.47)
+    (jifc05,99.66) (jifc06,99.78)  (jifc07,103.79) (jifc08,105.66)
+    (jifc09,99.63) (jifc10,99.97)  (jifc11,102.47) (jifc12,102.29)
+};
+\addlegendentry{$k_{\max} = 3$}
+
+\addplot[color=orange!85!black, mark=diamond*, thick] coordinates {
+    (jifc01,98.96) (jifc02,103.96) (jifc03,103.82) (jifc04,110.01)
+    (jifc05,100.00) (jifc06,100.39) (jifc07,103.41) (jifc08,105.18)
+    (jifc09,99.96) (jifc10,99.99)  (jifc11,102.18) (jifc12,102.69)
+};
+\addlegendentry{$k_{\max} = 4$}
+\end{axis}
+\end{tikzpicture}
+\caption{Comparação do esplendor relativo ao BKV ($SF / \text{BKV} \times 100\%$, linha vermelha em $100\%$) nas 12 instâncias oficiais para cada valor de $k_{\max} \in \{1, 2, 3, 4\}$.}
+\label{fig:kmax_evolucao}
+\end{figure}
+
+A análise da Tabela~\ref{tab:kmax} e da Figura~\ref{fig:kmax_evolucao} revela um comportamento claro em relação à intensidade da perturbação:
+\begin{itemize}
+    \item \textbf{Salto expressivo de $k_{\max} = 1$ para $k_{\max} = 2$:} aumentar $k_{\max}$ de $1$ para $2$ eleva o ganho médio sobre a gulosa de $7{,}19\%$ para $8{,}45\%$, dobra o desvio médio favorável frente ao BKV (de $-1{,}16\%$ para $-2{,}34\%$) e amplia o número de instâncias em que o BKV é superado de 7 para \textbf{9 de 12}, conquistando o melhor $SF$ isolado em 6 instâncias (\texttt{jifc05}, \texttt{jifc07}, \texttt{jifc08}, \texttt{jifc09}, \texttt{jifc11} e \texttt{jifc12}).
+    \item \textbf{Retornos decrescentes em $k_{\max} = 3$ e $k_{\max} = 4$:} $k_{\max} = 3$ obtém o melhor desvio médio global ($-2{,}56\%$), impulsionado por saltos expressivos em grafos grandes como \texttt{jifc04} ($110{,}47\%$ do BKV) e \texttt{jifc03} ($104{,}04\%$). Entretanto, perturbações maiores consomem mais tempo por iteração (o tempo médio sobe de $34{,}40$~s em $k_{\max} = 2$ para $39{,}45$~s em $k_{\max} = 3$ e $45{,}25$~s em $k_{\max} = 4$) e podem degradar soluções próximas do ótimo em instâncias menores ou mais restritas (como \texttt{jifc05}, \texttt{jifc07}, \texttt{jifc08} e \texttt{jifc09}), pois removem e substituem muitos setores simultaneamente, exigindo maior esforço de reconstrução do VND.
+    \item \textbf{Escolha do parâmetro:} $k_{\max} = 2$ oferece o melhor equilíbrio entre qualidade consistente, menor tempo médio e maior número de BKVs superados (9/12), sendo adotado como configuração principal para comparação direta com o solver exato na Tabela~\ref{tab:resultados}.
+\end{itemize}
+
+\subsection{Comparação entre VNS ($k_{\max} = 2$) e Solver HiGHS}
+
+A Tabela~\ref{tab:resultados} consolida os resultados detalhados do VNS com $k_{\max} = 2$ (incluindo melhor solução $SF$, média e desvio padrão das 5 replicações) frente ao solver HiGHS em 120~s.
+
+\begin{table}[t]
+\centering
+\caption{Resultados computacionais do VNS ($k_{\max} = 2$, 5 sementes, limite de 60~s) e do solver HiGHS (limite de 120~s, 1 thread) nas instâncias oficiais do JIFC.}
+\label{tab:resultados}
+\setlength{\tabcolsep}{2.6pt}
+\scriptsize
+\begin{tabular}{lrrrrrrrrrrrrrr}
+\toprule
+& & & \multicolumn{7}{c}{\textbf{VNS ($k_{\max} = 2$, 5 replicações)}} & \multicolumn{4}{c}{\textbf{Solver HiGHS (120 s)}} \\
+\cmidrule(lr){4-10} \cmidrule(lr){11-14}
+\textbf{Inst.} & $n$ & \textbf{BKV} & \textbf{SI} & \textbf{SF} & \textbf{Média} & \textbf{DP} & \textbf{Melh. (\%)} & \textbf{Desv. (\%)} & \textbf{T (s)} & \textbf{Sol.} & \textbf{Limite} & \textbf{Gap (\%)} & \textbf{T (s)} \\
+\midrule
+jifc01 & 500  & 88063  & 82135  & 87106  & 86863,4  &  175,3 &  6,05 &  1,09 &  7,26 & 85435 &   89914 &      5,24 & 120,13 \\
+jifc02 & 1000 & 136257 & 129877 & 141538 & 141152,4 &  276,1 &  8,98 & -3,88 & 25,57 &   406 &  146621 &  36013,55 & 120,17 \\
+jifc03 & 1500 & 186418 & 169270 & 191308 & 189749,4 & 1094,7 & 13,02 & -2,62 & 60,00 &   700 &  203822 &  29017,43 & 120,22 \\
+jifc04 & 2000 & 209722 & 201738 & 222136 & 218857,8 & 2129,3 & 10,11 & -5,92 & 60,00 &   868 &  247764 &  28444,24 & 139,29 \\
+jifc05 & 500  & 62273  & 56018  & 63240  & 62093,2  &  691,4 & 12,89 & -1,55 &  5,66 &   949 &   66993 &   6959,33 & 120,10 \\
+jifc06 & 1000 & 103748 & 95883  & 103501 & 103254,2 &  205,9 &  7,95 &  0,24 & 22,85 &   542 &  109456 &  20094,83 & 120,81 \\
+jifc07 & 1500 & 118878 & 108947 & 123554 & 121832,8 & 2387,9 & 13,41 & -3,93 & 39,32 &   106 &  135256 & 127500,00 & 120,27 \\
+jifc08 & 2000 & 141621 & 132435 & 150392 & 148865,6 &  983,3 & 13,56 & -6,19 & 60,00 &   131 & 1124045 & 857949,62 & 120,61 \\
+jifc09 & 500  & 45345  & 44338  & 45364  & 45165,6  &  148,2 &  2,31 & -0,04 &  8,16 &   595 &   45990 &   7629,41 & 120,07 \\
+jifc10 & 1000 & 59368  & 57410  & 59351  & 59211,8  &  107,1 &  3,38 &  0,03 & 21,42 &   461 &   60259 &  12971,37 & 121,49 \\
+jifc11 & 1500 & 76498  & 74736  & 78400  & 77896,4  &  331,6 &  4,90 & -2,49 & 42,79 &   364 &   81445 &  22275,00 & 133,15 \\
+jifc12 & 2000 & 88180  & 86477  & 90650  & 90118,8  &  515,8 &  4,83 & -2,80 & 59,82 &   377 &   95173 &  25144,83 & 120,36 \\
+\midrule
+\textbf{Média} & -- & -- & -- & -- & -- & -- & \textbf{8,45} & \textbf{-2,34} & \textbf{34,40} & -- & -- & -- & \textbf{123,05} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Os resultados da Tabela~\ref{tab:resultados} evidenciam a robustez da meta-heurística:
+\begin{itemize}
+    \item \textbf{Estabilidade entre sementes:} nas instâncias pequenas e médias ($n \le 1000$), o desvio padrão entre as 5 replicações é inferior a $1{,}2\%$ da média (chegando a apenas $0{,}18\%$ em \texttt{jifc10} e $0{,}20\%$ em \texttt{jifc01} e \texttt{jifc06}), e a busca encerra por estagnação bem abaixo do teto de 60~s (entre $5{,}66$~s e $25{,}57$~s). Mesmo considerando a \emph{média} das 5 replicações (e não apenas o melhor $SF$), o VNS com $k_{\max} = 2$ apresenta desvio médio de $-1{,}55\%$ frente ao BKV.
+    \item \textbf{Desempenho frente ao BKV e ao limite dual:} em 9 das 12 instâncias o BKV foi superado com $k_{\max} = 2$ (e em 10 das 12 ao considerar também $k_{\max} = 4$ em \texttt{jifc06}). Nas três instâncias em que $k_{\max} = 2$ permaneceu abaixo do BKV (\texttt{jifc01}, \texttt{jifc06} e \texttt{jifc10}), o desvio foi de no máximo $1{,}09\%$ (apenas $0{,}03\%$ em \texttt{jifc10}). Todas as soluções encontram-se estritamente abaixo do limite dual do HiGHS, confirmando consistência matemática e proximidade ao ótimo global (entre $1{,}4\%$ e $5{,}5\%$ do teto dual na maioria das instâncias).
+    \item \textbf{Contraste com o solver genérico:} o HiGHS não atingiu a otimalidade em nenhuma instância em 120~s (\textit{status} \texttt{Time limit reached}). Apenas em \texttt{jifc01} ($n = 500$) obteve uma solução primal competitiva ($85435$, \textit{gap} de $5{,}24\%$), ainda inferior à média do VNS ($86863{,}4$ em $7{,}26$~s). Em \texttt{jifc02}--\texttt{jifc12}, apesar dos limites duais apertados produzidos pela dualização de Bertsimas e Sim (exceto em \texttt{jifc08}, onde o Simplex raiz não concluiu os cortes em 120~s), o solver ficou restrito a soluções primais triviais contendo apenas o palácio.
+\end{itemize}
+
+\section{Conclusão}
+\label{sec:conclusao}
+
+Este trabalho apresentou uma formulação linear inteira compacta e uma meta-heurística VNS implementada em C++17 para o problema do Jardim Imperial das Flores Caprichosas. A dualização de Bertsimas e Sim para a capacidade hídrica robusta, combinada ao limite de fluxo $M$ e às restrições anti-simétricas nos portões, permitiu obter limites duais informativos no solver HiGHS mesmo em grafos com até 2000 vértices, embora a construção de soluções primais conectadas em tempo limitado tenha se mostrado difícil para o solver genérico.
+
+A meta-heurística VNS — articulando manutenção incremental da fronteira e dos consumos adicionais, identificação de pontos de articulação por Tarjan, busca local VND sobre três vizinhanças complementares ($\mathcal{N}_A$, $\mathcal{N}_T$ e $\mathcal{N}_P$) e perturbações \textit{Drop-and-Add} parametrizadas por $k_{\max}$ — demonstrou alta eficácia e estabilidade. A análise de sensibilidade mostrou que $k_{\max} = 2$ alcança o melhor compromisso entre qualidade e tempo ($34{,}40$~s em média), melhorando $8{,}45\%$ sobre a gulosa e superando o BKV em 9 das 12 instâncias oficiais (com desvio médio de $-2{,}34\%$), enquanto $k_{\max} = 3$ obteve o menor desvio médio global ($-2{,}56\%$) impulsionado pelas instâncias de maior porte. Como trabalhos futuros, destacam-se a injeção da solução do VNS como \textit{warm start} no solver HiGHS para acelerar a prova de otimalidade e estratégias adaptativas de ajuste de $k_{\max}$ conforme o porte do grafo.
+
+\section*{Declaração sobre o Uso de Inteligência Artificial}
+
+Na preparação deste trabalho, foram utilizadas ferramentas de Inteligência Artificial generativa (Codex e Antigravity) como suporte à implementação do modelo matemático no solver HiGHS, à revisão e verificação de corretude do código C++17, à automação dos experimentos em Python e à redação e formatação em \LaTeX{} deste relatório. Todas as formulações, códigos e resultados experimentais foram verificados, executados e validados pelos autores.
+
+\begin{thebibliography}{9}
+
+\bibitem{bertsimas2004}
+Bertsimas, D., Sim, M. (2004).
+The Price of Robustness.
+\textit{Operations Research}, 52(1):35--53.
+
+\bibitem{hansen2010}
+Hansen, P., Mladenović, N., Moreno Pérez, J. A. (2010).
+Variable neighbourhood search: methods and applications.
+\textit{Annals of Operations Research}, 175(1):367--407.
+
+\bibitem{huangfu2018}
+Huangfu, Q., Hall, J. A. J. (2018).
+Parallelizing the dual revised simplex method.
+\textit{Mathematical Programming Computation}, 10(1):119--142.
+
+\bibitem{mladenovic1997}
+Mladenović, N., Hansen, P. (1997).
+Variable neighborhood search.
+\textit{Computers \& Operations Research}, 24(11):1097--1100.
+
+\bibitem{tarjan1972}
+Tarjan, R. (1972).
+Depth-first search and linear graph algorithms.
+\textit{SIAM Journal on Computing}, 1(2):146--160.
+
+\end{thebibliography}
+
+\end{document}

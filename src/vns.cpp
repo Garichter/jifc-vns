@@ -7,208 +7,209 @@
 #include <utility>
 #include <vector>
 
-namespace jardim {
+namespace garden {
 namespace {
 
-constexpr int maxSetoresCaminho = 3;
-constexpr std::size_t maxDestinos = 20;
-constexpr int maxCiclosSemMelhora = 100;
+constexpr int maxPathSectors = 3;
+constexpr std::size_t maxTargets = 20;
+constexpr int maxCyclesWithoutImprovement = 100;
 
-struct Troca {
-    int sai;
-    int entra;
+struct Swap {
+    int out;
+    int in;
 };
 
-// DFS iterativa de Tarjan no subgrafo induzido para achar setores que não são articulação.
-std::vector<int> removiveis(const Solucao& sol, const Prazo& prazo) {
-    const Instancia& g = sol.grafo();
-    std::size_t n = g.setores.size();
-    struct Quadro {
+// Iterative Tarjan DFS on the induced subgraph to find non-articulation sectors.
+std::vector<int> removableSectors(const Solution& sol, const Deadline& deadline) {
+    const Instance& g = sol.graph();
+    std::size_t n = g.sectors.size();
+    struct Frame {
         int v;
-        int pai;
-        std::size_t proximo = 0;
+        int parent;
+        std::size_t next = 0;
     };
 
-    std::vector<int> descoberta(n, -1), baixo(n);
-    std::vector<bool> articulacao(n, false);
-    std::vector<Quadro> pilha{{g.palacio, -1, 0}};
-    descoberta[g.palacio] = baixo[g.palacio] = 0;
-    int ordem = 1;
+    std::vector<int> discovery(n, -1), low(n);
+    std::vector<bool> articulation(n, false);
+    std::vector<Frame> stack{{g.palace, -1, 0}};
+    discovery[g.palace] = low[g.palace] = 0;
+    int order = 1;
 
-    while (!pilha.empty()) {
-        if (prazo.acabou()) {
+    while (!stack.empty()) {
+        if (deadline.expired()) {
             return {};
         }
-        Quadro& q = pilha.back();
-        int v = q.v;
-        if (q.proximo == g.adj[v].size()) {
-            int pai = q.pai;
-            pilha.pop_back();
-            if (pai >= 0) {
-                baixo[pai] = std::min(baixo[pai], baixo[v]);
-                if (baixo[v] >= descoberta[pai]) {
-                    articulacao[pai] = true;
+        Frame& frame = stack.back();
+        int v = frame.v;
+        if (frame.next == g.adj[v].size()) {
+            int parent = frame.parent;
+            stack.pop_back();
+            if (parent >= 0) {
+                low[parent] = std::min(low[parent], low[v]);
+                if (low[v] >= discovery[parent]) {
+                    articulation[parent] = true;
                 }
             }
             continue;
         }
-        int u = g.adj[v][q.proximo++];
-        if (!sol.contem(u) || u == q.pai) {
+        int u = g.adj[v][frame.next++];
+        if (!sol.contains(u) || u == frame.parent) {
             continue;
         }
-        if (descoberta[u] < 0) {
-            descoberta[u] = baixo[u] = ordem++;
-            pilha.push_back({u, v, 0});
+        if (discovery[u] < 0) {
+            discovery[u] = low[u] = order++;
+            stack.push_back({u, v, 0});
         } else {
-            baixo[v] = std::min(baixo[v], descoberta[u]);
+            low[v] = std::min(low[v], discovery[u]);
         }
     }
 
-    std::vector<int> setores;
-    for (int v : sol.selecionados()) {
-        if (prazo.acabou()) {
+    std::vector<int> sectors;
+    for (int v : sol.selected()) {
+        if (deadline.expired()) {
             return {};
         }
-        if (v != g.palacio && !articulacao[v]) {
-            setores.push_back(v);
+        if (v != g.palace && !articulation[v]) {
+            sectors.push_back(v);
         }
     }
-    return setores;
+    return sectors;
 }
 
-bool melhorarAdicao(Solucao& sol, const Prazo& prazo) {
-    const Instancia& g = sol.grafo();
-    Valor segundo = sol.maioresAdicionais().second;
-    Valor folga = g.capacidade - sol.agua();
+bool improveAdd(Solution& sol, const Deadline& deadline) {
+    const Instance& g = sol.graph();
+    std::int64_t secondMax = sol.topTwoAdditional().second;
+    std::int64_t slack = g.capacity - sol.water();
 
-    for (int v : sol.fronteira()) {
-        if (prazo.acabou()) {
+    for (int v : sol.frontier()) {
+        if (deadline.expired()) {
             break;
         }
-        if (g.setores[v].esplendor > 0 && sol.custoViavel(v, segundo, folga)) {
-            sol.adicionar(v);
+        if (g.sectors[v].splendor > 0 && sol.feasibleCost(v, secondMax, slack)) {
+            sol.add(v);
             return true;
         }
     }
     return false;
 }
 
-// Percorre trocas viáveis (u sai, v entra). Se visitar(Troca) retornar true, encerra a busca.
-template <typename Visitante>
-void enumerarTrocas(Solucao& sol, const Prazo& prazo, bool exigirMelhora, Visitante visitar) {
-    const Instancia& g = sol.grafo();
-    for (int u : removiveis(sol, prazo)) {
-        if (prazo.acabou()) {
+// Iterates over feasible swaps (u out, v in). Stops early if visit(Swap) returns true.
+template <typename Visitor>
+void enumerateSwaps(Solution& sol, const Deadline& deadline, bool requireImprovement,
+                    Visitor visit) {
+    const Instance& g = sol.graph();
+    for (int u : removableSectors(sol, deadline)) {
+        if (deadline.expired()) {
             return;
         }
-        sol.remover(u);
-        Valor segundo = sol.maioresAdicionais().second;
-        Valor folga = g.capacidade - sol.agua();
-        bool parar = false;
+        sol.remove(u);
+        std::int64_t secondMax = sol.topTwoAdditional().second;
+        std::int64_t slack = g.capacity - sol.water();
+        bool stop = false;
 
-        for (int v : sol.fronteira()) {
-            if (prazo.acabou()) {
-                parar = true;
+        for (int v : sol.frontier()) {
+            if (deadline.expired()) {
+                stop = true;
                 break;
             }
-            bool melhora = !exigirMelhora || g.setores[v].esplendor > g.setores[u].esplendor;
-            if (v != u && melhora && sol.custoViavel(v, segundo, folga) && visitar(Troca{u, v})) {
-                parar = true;
+            bool improves = !requireImprovement || g.sectors[v].splendor > g.sectors[u].splendor;
+            if (v != u && improves && sol.feasibleCost(v, secondMax, slack) && visit(Swap{u, v})) {
+                stop = true;
                 break;
             }
         }
-        sol.adicionar(u);
-        if (parar) {
+        sol.add(u);
+        if (stop) {
             return;
         }
     }
 }
 
-bool melhorarTroca(Solucao& sol, const Prazo& prazo) {
-    std::optional<Troca> escolha;
-    enumerarTrocas(sol, prazo, true, [&](Troca t) {
-        escolha = t;
+bool improveSwap(Solution& sol, const Deadline& deadline) {
+    std::optional<Swap> choice;
+    enumerateSwaps(sol, deadline, true, [&](Swap sw) {
+        choice = sw;
         return true;
     });
-    if (!escolha) {
+    if (!choice) {
         return false;
     }
-    sol.remover(escolha->sai);
-    sol.adicionar(escolha->entra);
+    sol.remove(choice->out);
+    sol.add(choice->in);
     return true;
 }
 
-bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
-    const Instancia& g = sol.grafo();
-    std::size_t n = g.setores.size();
-    std::vector<int> distancia(n, -1), predecessor(n, -1);
-    std::vector<int> fila, destinos;
+bool improvePath(Solution& sol, const Deadline& deadline) {
+    const Instance& g = sol.graph();
+    std::size_t n = g.sectors.size();
+    std::vector<int> distance(n, -1), parent(n, -1);
+    std::vector<int> queue, targets;
 
-    for (int v : sol.selecionados()) {
-        if (prazo.acabou()) {
+    for (int v : sol.selected()) {
+        if (deadline.expired()) {
             return false;
         }
-        fila.push_back(v);
-        distancia[v] = 0;
+        queue.push_back(v);
+        distance[v] = 0;
     }
-    for (std::size_t i = 0; i < fila.size(); ++i) {
-        int u = fila[i];
-        if (distancia[u] == maxSetoresCaminho) {
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        int u = queue[i];
+        if (distance[u] == maxPathSectors) {
             break;
         }
         for (int v : g.adj[u]) {
-            if (prazo.acabou()) {
+            if (deadline.expired()) {
                 return false;
             }
-            if (distancia[v] >= 0) {
+            if (distance[v] >= 0) {
                 continue;
             }
-            distancia[v] = distancia[u] + 1;
-            predecessor[v] = u;
-            fila.push_back(v);
-            if (distancia[v] >= 2 && g.setores[v].esplendor > 0) {
-                destinos.push_back(v);
+            distance[v] = distance[u] + 1;
+            parent[v] = u;
+            queue.push_back(v);
+            if (distance[v] >= 2 && g.sectors[v].splendor > 0) {
+                targets.push_back(v);
             }
         }
     }
 
-    auto fim = destinos.begin() + std::min(maxDestinos, destinos.size());
-    std::partial_sort(destinos.begin(), fim, destinos.end(), [&](int u, int v) {
-        const Setor& a = g.setores[u];
-        const Setor& b = g.setores[v];
-        return std::tuple{-a.esplendor, a.adicional, a.normal, u} <
-               std::tuple{-b.esplendor, b.adicional, b.normal, v};
+    auto end = targets.begin() + std::min(maxTargets, targets.size());
+    std::partial_sort(targets.begin(), end, targets.end(), [&](int u, int v) {
+        const Sector& a = g.sectors[u];
+        const Sector& b = g.sectors[v];
+        return std::tuple{-a.splendor, a.additional, a.normal, u} <
+               std::tuple{-b.splendor, b.additional, b.normal, v};
     });
 
-    for (auto it = destinos.begin(); it != fim; ++it) {
-        if (prazo.acabou()) {
+    for (auto it = targets.begin(); it != end; ++it) {
+        if (deadline.expired()) {
             return false;
         }
-        int caminho[maxSetoresCaminho];
-        int tamanho = distancia[*it];
-        for (int v = *it, i = tamanho - 1; i >= 0; --i) {
-            caminho[i] = v;
-            v = predecessor[v];
+        int path[maxPathSectors];
+        int length = distance[*it];
+        for (int v = *it, i = length - 1; i >= 0; --i) {
+            path[i] = v;
+            v = parent[v];
         }
 
-        auto [primeiro, segundo] = sol.maioresAdicionais();
-        Valor folga = g.capacidade - sol.agua();
-        bool viavel = true;
-        for (int i = 0; i < tamanho; ++i) {
-            int v = caminho[i];
-            auto custo = sol.custoViavel(v, segundo, folga);
-            if (!custo) {
-                viavel = false;
+        auto [first, second] = sol.topTwoAdditional();
+        std::int64_t slack = g.capacity - sol.water();
+        bool feasible = true;
+        for (int i = 0; i < length; ++i) {
+            int v = path[i];
+            auto cost = sol.feasibleCost(v, second, slack);
+            if (!cost) {
+                feasible = false;
                 break;
             }
-            folga -= *custo;
-            Valor adicional = g.setores[v].adicional;
-            segundo = std::max(segundo, std::min(primeiro, adicional));
-            primeiro = std::max(primeiro, adicional);
+            slack -= *cost;
+            std::int64_t additional = g.sectors[v].additional;
+            second = std::max(second, std::min(first, additional));
+            first = std::max(first, additional);
         }
-        if (viavel) {
-            for (int i = 0; i < tamanho; ++i) {
-                sol.adicionar(caminho[i]);
+        if (feasible) {
+            for (int i = 0; i < length; ++i) {
+                sol.add(path[i]);
             }
             return true;
         }
@@ -216,91 +217,109 @@ bool melhorarCaminho(Solucao& sol, const Prazo& prazo) {
     return false;
 }
 
-void vnd(Solucao& sol, const Prazo& prazo) {
+void vnd(Solution& sol, const Deadline& deadline) {
     int j = 1;
-    while (j <= 3 && !prazo.acabou()) {
-        bool melhorou = false;
+    while (j <= 3 && !deadline.expired()) {
+        bool improved = false;
         if (j == 1) {
-            melhorou = melhorarAdicao(sol, prazo);
+            improved = improveAdd(sol, deadline);
         } else if (j == 2) {
-            melhorou = melhorarTroca(sol, prazo);
+            improved = improveSwap(sol, deadline);
         } else {
-            melhorou = melhorarCaminho(sol, prazo);
+            improved = improvePath(sol, deadline);
         }
-        j = melhorou ? 1 : j + 1;
+        j = improved ? 1 : j + 1;
     }
 }
 
-// k = 1: remoção segura uniforme; k = 2: troca viável uniforme (amostragem por reservatório).
-bool perturbar(Solucao& sol, int k, const Prazo& prazo, std::mt19937& rng) {
-    if (k == 1) {
-        auto candidatos = removiveis(sol, prazo);
-        if (candidatos.empty() || prazo.acabou()) {
-            return false;
+// Drop-and-add shaking: remove up to k safe sectors, then add up to k feasible frontier sectors.
+bool shake(Solution& sol, int k, const Deadline& deadline, std::mt19937& rng) {
+    const Instance& g = sol.graph();
+    std::vector<int> removed;
+    removed.reserve(static_cast<std::size_t>(k));
+
+    for (int step = 0; step < k; ++step) {
+        auto candidates = removableSectors(sol, deadline);
+        if (candidates.empty() || deadline.expired()) {
+            break;
         }
-        std::uniform_int_distribution<std::size_t> sortear(0, candidatos.size() - 1);
-        sol.remover(candidatos[sortear(rng)]);
-        return true;
+        std::uniform_int_distribution<std::size_t> pick(0, candidates.size() - 1);
+        int u = candidates[pick(rng)];
+        sol.remove(u);
+        removed.push_back(u);
+    }
+    if (removed.empty() || deadline.expired()) {
+        return false;
     }
 
-    std::optional<Troca> escolha;
-    std::uint64_t total = 0;
-    enumerarTrocas(sol, prazo, false, [&](Troca t) {
-        std::uniform_int_distribution<std::uint64_t> sortear(1, ++total);
-        if (sortear(rng) == 1) {
-            escolha = t;
+    for (int step = 0; step < k; ++step) {
+        if (deadline.expired()) {
+            return false;
         }
-        return false;
-    });
-    if (!escolha || prazo.acabou()) {
-        return false;
+        std::int64_t secondMax = sol.topTwoAdditional().second;
+        std::int64_t slack = g.capacity - sol.water();
+        std::vector<int> feasible;
+
+        for (int v : sol.frontier()) {
+            if (deadline.expired()) {
+                return false;
+            }
+            bool wasRemoved = std::find(removed.begin(), removed.end(), v) != removed.end();
+            if (!wasRemoved && sol.feasibleCost(v, secondMax, slack)) {
+                feasible.push_back(v);
+            }
+        }
+        if (feasible.empty()) {
+            break;
+        }
+        std::uniform_int_distribution<std::size_t> pick(0, feasible.size() - 1);
+        sol.add(feasible[pick(rng)]);
     }
-    sol.remover(escolha->sai);
-    sol.adicionar(escolha->entra);
-    return true;
+    return !deadline.expired();
 }
 
 } // namespace
 
-Resultado resolverVns(const Instancia& g, std::uint32_t semente, double limite) {
-    Prazo prazo{Relogio::now(), limite};
-    std::mt19937 rng(semente);
-    Resultado res;
-    res.melhor = construirGulosa(g, prazo);
-    if (!res.melhor) {
-        res.segundos = prazo.segundos();
+Result solveVns(const Instance& g, std::uint32_t seed, double limit, int kMax) {
+    Deadline deadline{std::chrono::steady_clock::now(), limit};
+    std::mt19937 rng(seed);
+    Result res;
+    res.best = buildGreedy(g, deadline);
+    if (!res.best) {
+        res.seconds = deadline.seconds();
         return res;
     }
 
-    Solucao& melhor = *res.melhor;
-    res.esplendorInicial = melhor.esplendor();
-    vnd(melhor, prazo);
+    Solution& best = *res.best;
+    res.initialSplendor = best.splendor();
+    vnd(best, deadline);
 
     int k = 1;
-    while (!prazo.acabou() && res.ciclosSemMelhora < maxCiclosSemMelhora) {
-        Solucao tentativa = melhor;
-        if (perturbar(tentativa, k, prazo, rng)) {
-            vnd(tentativa, prazo);
-            if (tentativa.esplendor() > melhor.esplendor()) {
-                melhor = std::move(tentativa);
-                ++res.melhorias;
-                res.ciclosSemMelhora = 0;
+    while (!deadline.expired() && res.cyclesWithoutImprovement < maxCyclesWithoutImprovement) {
+        Solution attempt = best;
+        if (shake(attempt, k, deadline, rng)) {
+            vnd(attempt, deadline);
+            if (attempt.splendor() > best.splendor()) {
+                best = std::move(attempt);
+                ++res.improvements;
+                res.cyclesWithoutImprovement = 0;
                 k = 1;
                 continue;
             }
         }
-        if (prazo.acabou()) {
+        if (deadline.expired()) {
             break;
         }
-        if (++k > 2) {
+        if (++k > kMax) {
             k = 1;
-            ++res.ciclosSemMelhora;
+            ++res.cyclesWithoutImprovement;
         }
     }
 
-    res.parada = (res.ciclosSemMelhora == maxCiclosSemMelhora) ? "estagnacao" : "tempo";
-    res.segundos = prazo.segundos();
+    res.stopReason =
+        (res.cyclesWithoutImprovement == maxCyclesWithoutImprovement) ? "stagnation" : "time";
+    res.seconds = deadline.seconds();
     return res;
 }
 
-} // namespace jardim
+} // namespace garden

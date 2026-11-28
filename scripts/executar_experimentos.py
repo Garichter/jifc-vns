@@ -132,6 +132,22 @@ def main():
         help="Numero de threads do HiGHS (padrao: 1).",
     )
     parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=RESULTADOS_DIR,
+        help="Diretorio de saida para os protocolos e tabela (padrao: resultados/).",
+    )
+    parser.add_argument(
+        "--skip-vns",
+        action="store_true",
+        help="Nao executa o VNS; reaproveita os CSVs ja salvos em <out-dir>/vns/ ou resultados/vns/.",
+    )
+    parser.add_argument(
+        "--skip-highs",
+        action="store_true",
+        help="Nao executa o HiGHS; reaproveita resultados/highs/ se existir.",
+    )
+    parser.add_argument(
         "--instancias",
         nargs="+",
         default=list(BKV.keys()),
@@ -139,17 +155,25 @@ def main():
     )
     args = parser.parse_args()
 
-    executavel = localizar_executavel_vns()
+    executavel = None if args.skip_vns else localizar_executavel_vns()
     sementes = list(range(42, 42 + args.vns_seeds))
-    vns_dir = RESULTADOS_DIR / "vns"
-    highs_dir = RESULTADOS_DIR / "highs"
-    tabela_csv = RESULTADOS_DIR / "tabela_resultados.csv"
+    out_dir = args.out_dir
+    vns_dir = out_dir / "vns"
+    highs_dir = out_dir / "highs"
+    tabela_csv = out_dir / "tabela_resultados.csv"
 
     linhas_tabela = []
     for nome in args.instancias:
         instancia_path = DADOS_DIR / f"{nome}.dat"
-        print(f"[{nome}] Rodando VNS ({len(sementes)} sementes x {args.vns_time}s)...", flush=True)
-        vns_rows = rodar_vns(executavel, instancia_path, vns_dir / f"{nome}.csv", sementes, args.vns_time)
+        vns_csv_out = vns_dir / f"{nome}.csv"
+        vns_csv_padrao = RESULTADOS_DIR / "vns" / f"{nome}.csv"
+        if args.skip_vns:
+            origem_vns = vns_csv_out if vns_csv_out.is_file() else vns_csv_padrao
+            with origem_vns.open(encoding="utf-8", newline="") as f:
+                vns_rows = list(csv.DictReader(f))
+        else:
+            print(f"[{nome}] Rodando VNS ({len(sementes)} sementes x {args.vns_time}s)...", flush=True)
+            vns_rows = rodar_vns(executavel, instancia_path, vns_csv_out, sementes, args.vns_time)
 
         si = int(vns_rows[0]["esplendor_inicial"])
         sf_valores = [int(r["esplendor"]) for r in vns_rows]
@@ -164,8 +188,14 @@ def main():
         melhoria_pct = ((sf_melhor - si) / si * 100.0) if si > 0 else 0.0
         desvio_bkv_pct = ((bkv - sf_melhor) / bkv * 100.0) if bkv > 0 else 0.0
 
-        print(f"[{nome}] Rodando HiGHS ({args.highs_time}s, {args.highs_threads} thread(s))...", flush=True)
-        highs = rodar_highs(instancia_path, highs_dir / f"{nome}.json", args.highs_time, args.highs_threads)
+        highs_json_padrao = RESULTADOS_DIR / "highs" / f"{nome}.json"
+        if args.skip_highs and highs_json_padrao.is_file():
+            highs = json.loads(highs_json_padrao.read_text(encoding="utf-8"))
+        elif args.skip_highs:
+            highs = {"status": "", "esplendor": None, "melhor_limite": None, "gap_relativo": None, "tempo_solver_s": None}
+        else:
+            print(f"[{nome}] Rodando HiGHS ({args.highs_time}s, {args.highs_threads} thread(s))...", flush=True)
+            highs = rodar_highs(instancia_path, highs_dir / f"{nome}.json", args.highs_time, args.highs_threads)
         gap_pct = highs["gap_relativo"] * 100.0 if highs["gap_relativo"] is not None else None
 
         linhas_tabela.append({
@@ -186,7 +216,7 @@ def main():
         })
 
         # Salva incrementalmente a cada instância para não perder progresso em execuções longas.
-        RESULTADOS_DIR.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
         with tabela_csv.open("w", encoding="utf-8", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=list(linhas_tabela[0].keys()))
             writer.writeheader()

@@ -8,124 +8,122 @@
 #include <utility>
 #include <vector>
 
-namespace jardim {
+namespace garden {
 
-using Valor = std::int64_t;
-using Relogio = std::chrono::steady_clock;
-
-struct Setor {
-    Valor esplendor;
-    Valor normal;
-    Valor adicional;
+struct Sector {
+    std::int64_t splendor;
+    std::int64_t normal;
+    std::int64_t additional;
 };
 
-struct Instancia {
-    int palacio;
-    Valor capacidade;
-    std::vector<Setor> setores;
+struct Instance {
+    int palace;
+    std::int64_t capacity;
+    std::vector<Sector> sectors;
     std::vector<std::vector<int>> adj;
 };
 
-struct Prazo {
-    Relogio::time_point inicio;
-    double limite;
+struct Deadline {
+    std::chrono::steady_clock::time_point start;
+    double limit;
 
-    double segundos() const {
-        return std::chrono::duration<double>(Relogio::now() - inicio).count();
+    double seconds() const {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     }
-    bool acabou() const { return segundos() >= limite; }
+    bool expired() const { return seconds() >= limit; }
 };
 
-class Solucao {
+class Solution {
 public:
-    explicit Solucao(const Instancia& g)
-        : g_(&g), dentro_(g.setores.size()), vizinhosSelecionados_(g.setores.size()) {}
+    explicit Solution(const Instance& g)
+        : g_(&g), inside_(g.sectors.size()), selectedNeighbors_(g.sectors.size()) {}
 
-    const Instancia& grafo() const { return *g_; }
-    bool contem(int v) const { return dentro_[v]; }
-    Valor esplendor() const { return esplendor_; }
-    const std::set<int>& selecionados() const { return selecionados_; }
-    const std::set<int>& fronteira() const { return fronteira_; }
+    const Instance& graph() const { return *g_; }
+    bool contains(int v) const { return inside_[v]; }
+    std::int64_t splendor() const { return splendor_; }
+    const std::set<int>& selected() const { return selected_; }
+    const std::set<int>& frontier() const { return frontier_; }
 
-    std::pair<Valor, Valor> maioresAdicionais() const {
-        if (adicionais_.empty()) {
+    std::pair<std::int64_t, std::int64_t> topTwoAdditional() const {
+        if (additionalValues_.empty()) {
             return {0, 0};
         }
-        auto it = adicionais_.rbegin();
-        Valor primeiro = it->first;
+        auto it = additionalValues_.rbegin();
+        std::int64_t first = it->first;
         ++it;
-        Valor segundo = (it == adicionais_.rend()) ? 0 : it->first;
-        return {primeiro, segundo};
+        std::int64_t second = (it == additionalValues_.rend()) ? 0 : it->first;
+        return {first, second};
     }
 
-    Valor agua() const {
-        auto [primeiro, segundo] = maioresAdicionais();
-        return aguaNormal_ + primeiro + segundo;
+    std::int64_t water() const {
+        auto [first, second] = topTwoAdditional();
+        return normalWater_ + first + second;
     }
 
-    // Custo marginal de adicionar v, ou nullopt se exceder a folga hídrica.
-    std::optional<Valor> custoViavel(int v, Valor segundo, Valor folga) const {
-        const Setor& s = g_->setores[v];
-        Valor custo = s.normal + std::max(Valor{0}, s.adicional - segundo);
-        if (custo > folga) {
+    // Marginal cost of adding v, or nullopt if it exceeds the water slack.
+    std::optional<std::int64_t> feasibleCost(int v, std::int64_t secondMax,
+                                             std::int64_t slack) const {
+        const Sector& s = g_->sectors[v];
+        std::int64_t cost = s.normal + std::max(std::int64_t{0}, s.additional - secondMax);
+        if (cost > slack) {
             return std::nullopt;
         }
-        return custo;
+        return cost;
     }
 
-    void adicionar(int v) {
-        const Setor& s = g_->setores[v];
-        dentro_[v] = true;
-        selecionados_.insert(v);
-        fronteira_.erase(v);
-        aguaNormal_ += s.normal;
-        esplendor_ += s.esplendor;
-        adicionais_.emplace(s.adicional, v);
+    void add(int v) {
+        const Sector& s = g_->sectors[v];
+        inside_[v] = true;
+        selected_.insert(v);
+        frontier_.erase(v);
+        normalWater_ += s.normal;
+        splendor_ += s.splendor;
+        additionalValues_.emplace(s.additional, v);
         for (int u : g_->adj[v]) {
-            if (++vizinhosSelecionados_[u] == 1 && !contem(u)) {
-                fronteira_.insert(u);
+            if (++selectedNeighbors_[u] == 1 && !contains(u)) {
+                frontier_.insert(u);
             }
         }
     }
 
-    void remover(int v) {
-        const Setor& s = g_->setores[v];
-        dentro_[v] = false;
-        selecionados_.erase(v);
-        aguaNormal_ -= s.normal;
-        esplendor_ -= s.esplendor;
-        adicionais_.erase({s.adicional, v});
-        if (vizinhosSelecionados_[v] > 0) {
-            fronteira_.insert(v);
+    void remove(int v) {
+        const Sector& s = g_->sectors[v];
+        inside_[v] = false;
+        selected_.erase(v);
+        normalWater_ -= s.normal;
+        splendor_ -= s.splendor;
+        additionalValues_.erase({s.additional, v});
+        if (selectedNeighbors_[v] > 0) {
+            frontier_.insert(v);
         }
         for (int u : g_->adj[v]) {
-            if (--vizinhosSelecionados_[u] == 0) {
-                fronteira_.erase(u);
+            if (--selectedNeighbors_[u] == 0) {
+                frontier_.erase(u);
             }
         }
     }
 
 private:
-    const Instancia* g_;
-    std::vector<bool> dentro_;
-    std::vector<int> vizinhosSelecionados_;
-    std::set<int> selecionados_;
-    std::set<int> fronteira_;
-    std::set<std::pair<Valor, int>> adicionais_;
-    Valor aguaNormal_ = 0;
-    Valor esplendor_ = 0;
+    const Instance* g_;
+    std::vector<bool> inside_;
+    std::vector<int> selectedNeighbors_;
+    std::set<int> selected_;
+    std::set<int> frontier_;
+    std::set<std::pair<std::int64_t, int>> additionalValues_;
+    std::int64_t normalWater_ = 0;
+    std::int64_t splendor_ = 0;
 };
 
-struct Resultado {
-    std::optional<Solucao> melhor;
-    Valor esplendorInicial = 0;
-    double segundos = 0;
-    int ciclosSemMelhora = 0;
-    std::uint64_t melhorias = 0;
-    const char* parada = "inviavel";
+struct Result {
+    std::optional<Solution> best;
+    std::int64_t initialSplendor = 0;
+    double seconds = 0;
+    int cyclesWithoutImprovement = 0;
+    std::uint64_t improvements = 0;
+    const char* stopReason = "infeasible";
 };
 
-std::optional<Solucao> construirGulosa(const Instancia& g, const Prazo& prazo);
-Resultado resolverVns(const Instancia& g, std::uint32_t semente, double limite);
+std::optional<Solution> buildGreedy(const Instance& g, const Deadline& deadline);
+Result solveVns(const Instance& g, std::uint32_t seed, double limit, int kMax = 2);
 
-} // namespace jardim
+} // namespace garden

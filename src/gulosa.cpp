@@ -3,81 +3,81 @@
 #include <algorithm>
 #include <tuple>
 
-namespace jardim {
+namespace garden {
 namespace {
 
-// Compara as frações a/b e c/d sem overflow de 64 bits.
-int compararFracoes(Valor a, Valor b, Valor c, Valor d) {
-    int sentido = 1;
+// Compares fractions a/b and c/d without 64-bit integer overflow.
+int compareFractions(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t d) {
+    int sign = 1;
     while (true) {
-        Valor quocienteA = a / b;
-        Valor quocienteB = c / d;
-        if (quocienteA != quocienteB) {
-            return quocienteA > quocienteB ? sentido : -sentido;
+        std::int64_t quotientA = a / b;
+        std::int64_t quotientB = c / d;
+        if (quotientA != quotientB) {
+            return quotientA > quotientB ? sign : -sign;
         }
-        Valor r = a % b;
-        Valor s = c % d;
+        std::int64_t r = a % b;
+        std::int64_t s = c % d;
         if (r == 0 || s == 0) {
-            return r == s ? 0 : (r == 0 ? -sentido : sentido);
+            return r == s ? 0 : (r == 0 ? -sign : sign);
         }
         a = b;
         b = r;
         c = d;
         d = s;
-        sentido = -sentido;
+        sign = -sign;
     }
 }
 
-bool prefereGuloso(const Instancia& g, int v, Valor custo, int melhor, Valor outroCusto) {
-    const Setor& s = g.setores[v];
-    const Setor& outro = g.setores[melhor];
-    bool infinito = (custo == 0 && s.esplendor > 0);
-    bool outroInfinito = (outroCusto == 0 && outro.esplendor > 0);
-    if (infinito != outroInfinito) {
-        return infinito;
+bool prefersGreedy(const Instance& g, int v, std::int64_t cost, int best, std::int64_t bestCost) {
+    const Sector& s = g.sectors[v];
+    const Sector& other = g.sectors[best];
+    bool infinite = (cost == 0 && s.splendor > 0);
+    bool otherInfinite = (bestCost == 0 && other.splendor > 0);
+    if (infinite != otherInfinite) {
+        return infinite;
     }
-    if (!infinito) {
-        int cmp = compararFracoes(s.esplendor, std::max(Valor{1}, custo),
-                                  outro.esplendor, std::max(Valor{1}, outroCusto));
+    if (!infinite) {
+        int cmp = compareFractions(s.splendor, std::max(std::int64_t{1}, cost),
+                                   other.splendor, std::max(std::int64_t{1}, bestCost));
         if (cmp != 0) {
             return cmp > 0;
         }
     }
-    return std::tuple{-s.esplendor, custo, s.adicional, v} <
-           std::tuple{-outro.esplendor, outroCusto, outro.adicional, melhor};
+    return std::tuple{-s.splendor, cost, s.additional, v} <
+           std::tuple{-other.splendor, bestCost, other.additional, best};
 }
 
 } // namespace
 
-std::optional<Solucao> construirGulosa(const Instancia& g, const Prazo& prazo) {
-    Solucao sol(g);
-    if (!sol.custoViavel(g.palacio, 0, g.capacidade)) {
+std::optional<Solution> buildGreedy(const Instance& g, const Deadline& deadline) {
+    Solution sol(g);
+    if (!sol.feasibleCost(g.palace, 0, g.capacity)) {
         return std::nullopt;
     }
-    sol.adicionar(g.palacio);
+    sol.add(g.palace);
 
-    while (!prazo.acabou()) {
-        Valor segundo = sol.maioresAdicionais().second;
-        Valor folga = g.capacidade - sol.agua();
-        int melhor = -1;
-        Valor melhorCusto = 0;
+    while (!deadline.expired()) {
+        std::int64_t secondMax = sol.topTwoAdditional().second;
+        std::int64_t slack = g.capacity - sol.water();
+        int best = -1;
+        std::int64_t bestCost = 0;
 
-        for (int v : sol.fronteira()) {
-            if (prazo.acabou()) {
+        for (int v : sol.frontier()) {
+            if (deadline.expired()) {
                 return sol;
             }
-            auto custo = sol.custoViavel(v, segundo, folga);
-            if (custo && (melhor < 0 || prefereGuloso(g, v, *custo, melhor, melhorCusto))) {
-                melhor = v;
-                melhorCusto = *custo;
+            auto cost = sol.feasibleCost(v, secondMax, slack);
+            if (cost && (best < 0 || prefersGreedy(g, v, *cost, best, bestCost))) {
+                best = v;
+                bestCost = *cost;
             }
         }
-        if (melhor < 0) {
+        if (best < 0) {
             break;
         }
-        sol.adicionar(melhor);
+        sol.add(best);
     }
     return sol;
 }
 
-} // namespace jardim
+} // namespace garden
